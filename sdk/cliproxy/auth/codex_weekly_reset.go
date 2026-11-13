@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/google/uuid"
 	codexauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/codex"
 	log "github.com/sirupsen/logrus"
-	"github.com/tidwall/gjson"
 )
 
 const codexQuotaBaseURL = "https://chatgpt.com/backend-api/wham"
@@ -59,7 +59,7 @@ func (m *Manager) tryResetCodexWeeklyQuota(ctx context.Context, auth *Auth, exec
 	if !errors.As(execErr, &status) || status.StatusCode() != http.StatusTooManyRequests {
 		return false
 	}
-	body := gjson.Parse(execErr.Error())
+	body := ojson.Parse(execErr.Error())
 	if body.Get("error.type").String() != "usage_limit_reached" && body.Get("type").String() != "usage_limit_reached" {
 		return false
 	}
@@ -71,10 +71,10 @@ func (m *Manager) tryResetCodexWeeklyQuota(ctx context.Context, auth *Auth, exec
 	journal := filepath.Join(cfg.AuthDir, ".codex-weekly-resets", fmt.Sprintf("%x.json", sha256.Sum256([]byte(accountID))))
 	recovered := false
 	err := codexauth.WithFileLock(journal, func() error {
-		call := func(method, path string, payload []byte) (gjson.Result, error) {
+		call := func(method, path string, payload []byte) (ojson.Result, error) {
 			req, err := http.NewRequestWithContext(ctx, method, codexQuotaBaseURL+path, bytes.NewReader(payload))
 			if err != nil {
-				return gjson.Result{}, err
+				return ojson.Result{}, err
 			}
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Chatgpt-Account-Id", accountID)
@@ -84,30 +84,30 @@ func (m *Manager) tryResetCodexWeeklyQuota(ctx context.Context, auth *Auth, exec
 			req.Header.Set("Originator", "Codex Desktop")
 			resp, err := executor.HttpRequest(ctx, auth, req)
 			if err != nil {
-				return gjson.Result{}, err
+				return ojson.Result{}, err
 			}
 			defer resp.Body.Close()
 			raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			if err != nil {
-				return gjson.Result{}, err
+				return ojson.Result{}, err
 			}
-			if resp.StatusCode != http.StatusOK || !gjson.ValidBytes(raw) {
-				return gjson.Result{}, fmt.Errorf("Codex quota %s %s returned HTTP %d or invalid JSON", method, path, resp.StatusCode)
+			if resp.StatusCode != http.StatusOK || !ojson.ValidBytes(raw) {
+				return ojson.Result{}, fmt.Errorf("Codex quota %s %s returned HTTP %d or invalid JSON", method, path, resp.StatusCode)
 			}
-			return gjson.ParseBytes(raw), nil
+			return ojson.ParseBytes(raw), nil
 		}
 		usage, err := call(http.MethodGet, "/usage", nil)
 		if err != nil {
 			return err
 		}
-		var weekly gjson.Result
+		var weekly ojson.Result
 		for _, name := range []string{"primary_window", "secondary_window"} {
 			window := usage.Get("rate_limit." + name)
 			if window.Get("limit_window_seconds").Int() == codexWeeklyWindowSeconds {
 				weekly = window
 			}
 		}
-		if !weekly.Exists() || weekly.Get("used_percent").Type != gjson.Number || weekly.Get("reset_at").Type != gjson.Number {
+		if !weekly.Exists() || weekly.Get("used_percent").Type != ojson.Number || weekly.Get("reset_at").Type != ojson.Number {
 			return nil
 		}
 		if weekly.Get("used_percent").Float() < 100 || weekly.Get("reset_at").Int() <= time.Now().Unix() {
@@ -138,10 +138,10 @@ func (m *Manager) tryResetCodexWeeklyQuota(ctx context.Context, auth *Auth, exec
 		// A pending POST may already have spent the last ticket. Replay its UUID
 		// even if available_count is now zero; never create a replacement UUID.
 		if attempt.RequestID == "" || attempt.Completed {
-			if applicable := usage.Get("rate_limit_reset_credits.applicable_available_count"); applicable.Exists() && (applicable.Type != gjson.Number || applicable.Int() <= 0) {
+			if applicable := usage.Get("rate_limit_reset_credits.applicable_available_count"); applicable.Exists() && (applicable.Type != ojson.Number || applicable.Int() <= 0) {
 				return nil
 			}
-			if credits.Type != gjson.Number || credits.Int() <= 0 {
+			if credits.Type != ojson.Number || credits.Int() <= 0 {
 				return nil
 			}
 			if attempt.Completed && attempt.ResetAt == weekly.Get("reset_at").Int() && attempt.Credits == credits.Int() {
