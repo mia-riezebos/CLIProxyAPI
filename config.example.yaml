@@ -228,6 +228,14 @@ routing:
   # Ignored when routing.session-affinity is false.
   session-affinity-rebind-on: "any"
 
+  # Restrict providers to the inbound API formats of their own client (default: off).
+  # A listed provider refuses requests in any other format with a 403 and is hidden
+  # from other endpoints' model lists. Unlisted providers stay unrestricted.
+  # Formats: claude, gemini, openai, openai-response, interactions.
+  # native-harness:
+  #   claude: [claude]
+  #   antigravity: [gemini]
+
   # When true, unprefixed model requests only use credentials without a prefix (except when prefix == model name).
   force-model-prefix: false
 

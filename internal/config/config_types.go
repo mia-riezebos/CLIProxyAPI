@@ -603,6 +603,13 @@ type RoutingConfig struct {
 	//     keep the binding and return the error (or retry the same credential) instead.
 	// Ignored when SessionAffinity is false.
 	SessionAffinityRebindOn string `yaml:"session-affinity-rebind-on,omitempty" json:"session-affinity-rebind-on,omitempty"`
+
+	// NativeHarness maps an upstream provider to the inbound API formats allowed to reach it,
+	// for example claude: [claude] or antigravity: [gemini]. A listed provider refuses requests
+	// in any other format and is hidden from other endpoints' model lists. Unlisted providers
+	// stay unrestricted; an empty map turns the feature off.
+	// Formats: claude, gemini, openai, openai-response, interactions.
+	NativeHarness map[string][]string `yaml:"native-harness,omitempty" json:"native-harness,omitempty"`
 }
 
 // OAuthModelAlias defines a model ID alias for a specific channel.

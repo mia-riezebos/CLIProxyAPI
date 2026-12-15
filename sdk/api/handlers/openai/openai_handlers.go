@@ -56,7 +56,7 @@ func (h *OpenAIAPIHandler) HandlerType() string {
 func (h *OpenAIAPIHandler) Models() []map[string]any {
 	// Get dynamic models from the global registry
 	modelRegistry := registry.GetGlobalRegistry()
-	return modelRegistry.GetAvailableModels("openai")
+	return h.NativeHarnessModels(modelRegistry.GetAvailableModels("openai"), OpenAI, OpenaiResponse)
 }
 
 // OpenAIModels handles the /v1/models endpoint.
