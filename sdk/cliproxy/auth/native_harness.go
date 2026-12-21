@@ -30,7 +30,7 @@ func (m *Manager) executionProviders(ctx context.Context, providers []string, re
 	if allowed, err = m.restrictProvidersToEntryFormat(allowed, model, format); err != nil {
 		return nil, err
 	}
-	return restrictProvidersToKeyQuota(policy, allowed, model, format)
+	return m.restrictProvidersToKeyQuota(policy, allowed, model, format)
 }
 
 // nativeHarnessClients names the client that owns a restricted provider in refusal messages.

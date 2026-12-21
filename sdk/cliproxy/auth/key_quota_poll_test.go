@@ -99,11 +99,17 @@ func TestKeyQuotaPollAttributesAntigravityGroupsAndDevinDaily(t *testing.T) {
 	}
 
 	policy := &m.runtimeConfigSnapshot().KeyPolicies[0]
-	if _, err := restrictProvidersToKeyQuota(policy, []string{"antigravity"}, "gemini-3-pro-high", "openai"); err == nil {
+	if _, err := m.restrictProvidersToKeyQuota(policy, []string{"antigravity"}, "gemini-3-pro-high", "openai"); err == nil {
 		t.Fatal("a Gemini model was routed past its exceeded antigravity/gemini cap")
 	}
-	if allowed, err := restrictProvidersToKeyQuota(policy, []string{"antigravity"}, "claude-sonnet-4-5", "openai"); err != nil || len(allowed) != 1 {
+	if allowed, err := m.restrictProvidersToKeyQuota(policy, []string{"antigravity"}, "claude-sonnet-4-5", "openai"); err != nil || len(allowed) != 1 {
 		t.Fatalf("a Claude model on Antigravity = %v %v, want routed: its pool is uncapped", allowed, err)
+	}
+
+	// An alias is charged to its upstream model's pool, as its usage records are.
+	m.SetOAuthModelAlias(map[string][]internalconfig.OAuthModelAlias{"antigravity": {{Name: "gemini-3-pro-high", Alias: "fast"}}})
+	if _, err := m.restrictProvidersToKeyQuota(policy, []string{"antigravity"}, "fast", "openai"); err == nil {
+		t.Fatal("an alias for a Gemini model was routed past its exceeded antigravity/gemini cap")
 	}
 }
 

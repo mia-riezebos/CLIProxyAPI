@@ -57,7 +57,7 @@ func restrictProvidersToKeyPolicy(policy *internalconfig.KeyPolicy, providers []
 // restrictProvidersToKeyQuota drops providers whose pool for model the key has used up to
 // its cap. When every provider is dropped the request is refused until the first window
 // resets.
-func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []string, model, format string) ([]string, error) {
+func (m *Manager) restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []string, model, format string) ([]string, error) {
 	if policy == nil || len(policy.Quota) == 0 {
 		return providers, nil
 	}
@@ -65,7 +65,7 @@ func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []s
 	allowed := make([]string, 0, len(providers))
 	var refusal *KeyPolicyError
 	for _, provider := range providers {
-		pool := keyquota.PoolFor(provider, model)
+		pool := keyquota.PoolFor(provider, m.upstreamModel(provider, model))
 		window, resetsAt, exceeded := ledger.Exceeded(policy, pool)
 		if !exceeded {
 			allowed = append(allowed, provider)
@@ -81,6 +81,16 @@ func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []s
 		return nil, refusal
 	}
 	return allowed, nil
+}
+
+// upstreamModel resolves a configured OAuth model alias to the model the provider runs.
+// Usage records carry the upstream model, so the quota gate must pick its pool the same way.
+func (m *Manager) upstreamModel(provider, model string) string {
+	channel := OAuthModelAliasChannel(provider, "")
+	if resolved := resolveUpstreamModelFromAliasTable(m, &Auth{Provider: provider}, model, channel).UpstreamModel; resolved != "" {
+		return resolved
+	}
+	return model
 }
 
 // KeyPolicyError refuses a request under the client key's access.key-policies entry. It is
