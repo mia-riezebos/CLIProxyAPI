@@ -103,6 +103,10 @@ type SDKConfig struct {
 	// and caps on each key's share of the pooled subscription quota.
 	KeyPolicies []KeyPolicy `yaml:"key-policies,omitempty" json:"key-policies,omitempty"`
 
+	// QuotaPollInterval is how often, in seconds, CPA polls each account's usage endpoint
+	// to measure key quota (access.quota-poll-interval). Zero uses 300.
+	QuotaPollInterval int `yaml:"quota-poll-interval,omitempty" json:"quota-poll-interval,omitempty"`
+
 	// PassthroughHeaders controls whether upstream response headers are forwarded to downstream clients.
 	// Default is false (disabled).
 	PassthroughHeaders bool `yaml:"passthrough-headers" json:"passthrough-headers"`

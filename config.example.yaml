@@ -143,9 +143,12 @@ access:
   #     name: "friend"            # label shown in the panel and in refusals
   #     providers: ["codex"]      # upstream providers the key may use; absent or empty allows all
   #     models: ["gpt-6.2-*"]     # glob patterns; absent or empty allows every model
-  #     quota:                    # max share of the pooled subscription, in percent
+  #     quota:                    # max share of each pool, in percent, per 5h, daily or weekly window
   #       codex: { 5h: 50, weekly: 20 }
-  #       claude: { 5h: 25, weekly: 10 }
+  #       antigravity/gemini: { weekly: 30 }
+  #       devin: { daily: 50 }
+  # How often, in seconds, CPA polls each account's usage endpoint for quota caps (default 300).
+  # quota-poll-interval: 300
 
 # Optional credential concurrency and observation contracts.
 

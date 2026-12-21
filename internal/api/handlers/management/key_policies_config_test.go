@@ -42,7 +42,7 @@ func serveKeyPolicies(router *gin.Engine, method, body string) *httptest.Respons
 
 func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 	router, path := newKeyPolicyConfigRouter(t)
-	body := `[{"key":"sk-friend-f3a9","name":"spacedouut","providers":["codex"],"models":["gpt-6.2-*"],"quota":{"codex":{"5h":50,"weekly":20},"claude":{"weekly":10}}}]`
+	body := `[{"key":"sk-friend-f3a9","name":"spacedouut","providers":["codex"],"models":["gpt-6.2-*"],"quota":{"codex":{"5h":50,"weekly":20},"claude":{"weekly":10},"antigravity/gemini":{"weekly":30},"devin":{"daily":50}}}]`
 	if rec := serveKeyPolicies(router, http.MethodPut, body); rec.Code != http.StatusOK {
 		t.Fatalf("PUT key-policies: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -60,6 +60,12 @@ func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 	}
 	if caps := policy.Quota["claude"]; caps.FiveHour != nil || caps.Weekly == nil || *caps.Weekly != 10 {
 		t.Fatalf("saved claude caps = %+v", caps)
+	}
+	if caps := policy.Quota["devin"]; caps.Daily == nil || *caps.Daily != 50 {
+		t.Fatalf("saved devin caps = %+v", caps)
+	}
+	if caps := policy.Quota["antigravity/gemini"]; caps.Weekly == nil || *caps.Weekly != 30 {
+		t.Fatalf("saved antigravity/gemini caps = %+v", caps)
 	}
 	if saved.KeyPolicy("sk-mia-0001") != nil {
 		t.Fatal("a key without a policy gained one")
@@ -79,14 +85,15 @@ func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 
 func TestConfigV8KeyPoliciesRejectInvalidWrites(t *testing.T) {
 	for name, body := range map[string]string{
-		"unknown key":         `[{"key":"sk-stranger-0000"}]`,
-		"duplicate key":       `[{"key":"sk-friend-f3a9"},{"key":"sk-friend-f3a9"}]`,
-		"unknown provider":    `[{"key":"sk-friend-f3a9","providers":["codx"]}]`,
-		"bad glob":            `[{"key":"sk-friend-f3a9","models":["gpt-[6"]}]`,
-		"cap above 100":       `[{"key":"sk-friend-f3a9","quota":{"codex":{"weekly":120}}}]`,
-		"negative cap":        `[{"key":"sk-friend-f3a9","quota":{"claude":{"5h":-1}}}]`,
-		"uncappable provider": `[{"key":"sk-friend-f3a9","quota":{"antigravity":{"5h":10}}}]`,
-		"unknown window":      `[{"key":"sk-friend-f3a9","quota":{"codex":{"7d":10}}}]`,
+		"unknown key":      `[{"key":"sk-stranger-0000"}]`,
+		"duplicate key":    `[{"key":"sk-friend-f3a9"},{"key":"sk-friend-f3a9"}]`,
+		"unknown provider": `[{"key":"sk-friend-f3a9","providers":["codx"]}]`,
+		"bad glob":         `[{"key":"sk-friend-f3a9","models":["gpt-[6"]}]`,
+		"cap above 100":    `[{"key":"sk-friend-f3a9","quota":{"codex":{"weekly":120}}}]`,
+		"negative cap":     `[{"key":"sk-friend-f3a9","quota":{"claude":{"5h":-1}}}]`,
+		"uncappable pool":  `[{"key":"sk-friend-f3a9","quota":{"kimi":{"weekly":10}}}]`,
+		"ungrouped pool":   `[{"key":"sk-friend-f3a9","quota":{"antigravity":{"weekly":10}}}]`,
+		"unknown window":   `[{"key":"sk-friend-f3a9","quota":{"codex":{"7d":10}}}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			router, path := newKeyPolicyConfigRouter(t)

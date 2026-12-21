@@ -5,20 +5,27 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Quota windows, normalised across providers (Claude's 7d window is Weekly).
 const (
 	QuotaWindow5h     = "5h"
+	QuotaWindowDaily  = "daily"
 	QuotaWindowWeekly = "weekly"
 )
 
 // QuotaWindows lists every quota window in display order.
-var QuotaWindows = []string{QuotaWindow5h, QuotaWindowWeekly}
+var QuotaWindows = []string{QuotaWindow5h, QuotaWindowDaily, QuotaWindowWeekly}
 
-// CappableProviders are the providers whose responses report subscription utilization,
-// so a key's share of their pool can be measured and capped.
-var CappableProviders = []string{"claude", "codex"}
+// CappablePools are the quota pools CPA can measure by polling each account's usage
+// endpoint. A pool is a provider, or provider/group where the provider meters model groups
+// separately.
+var CappablePools = []string{"antigravity/claude-gpt", "antigravity/gemini", "claude", "codex", "devin"}
+
+// DefaultQuotaPollInterval is how often CPA polls usage endpoints when
+// access.quota-poll-interval is unset.
+const DefaultQuotaPollInterval = 5 * time.Minute
 
 // KeyPolicy limits one client API key (an access.api-keys entry). Keys without a policy
 // are unrestricted.
@@ -33,14 +40,16 @@ type KeyPolicy struct {
 	// Models are glob patterns (path.Match syntax) of the models the key may request.
 	// Absent or empty allows every model.
 	Models []string `yaml:"models,omitempty" json:"models,omitempty"`
-	// Quota caps the key's share of each provider's pooled subscription, in percent.
+	// Quota caps the key's share of each pool, keyed by pool id (see CappablePools), in
+	// percent of the pool.
 	Quota map[string]QuotaCaps `yaml:"quota,omitempty" json:"quota,omitempty"`
 }
 
-// QuotaCaps holds a key's caps for one provider's quota windows, in percent of the pool.
+// QuotaCaps holds a key's caps for one pool's quota windows, in percent of the pool.
 // A nil cap leaves that window uncapped.
 type QuotaCaps struct {
 	FiveHour *float64 `yaml:"5h,omitempty" json:"5h,omitempty"`
+	Daily    *float64 `yaml:"daily,omitempty" json:"daily,omitempty"`
 	Weekly   *float64 `yaml:"weekly,omitempty" json:"weekly,omitempty"`
 }
 
@@ -49,10 +58,20 @@ func (q QuotaCaps) Cap(window string) *float64 {
 	switch window {
 	case QuotaWindow5h:
 		return q.FiveHour
+	case QuotaWindowDaily:
+		return q.Daily
 	case QuotaWindowWeekly:
 		return q.Weekly
 	}
 	return nil
+}
+
+// QuotaPoll returns access.quota-poll-interval, or DefaultQuotaPollInterval when unset.
+func (c *SDKConfig) QuotaPoll() time.Duration {
+	if c == nil || c.QuotaPollInterval <= 0 {
+		return DefaultQuotaPollInterval
+	}
+	return time.Duration(c.QuotaPollInterval) * time.Second
 }
 
 // KeyPolicy returns the policy for the client API key, or nil when it has none.
@@ -135,7 +154,7 @@ func MaskKey(key string) string {
 }
 
 // validateKeyPolicies rejects policies for unknown keys, duplicate keys, unknown providers,
-// malformed model globs, caps for providers that cannot be capped, and caps outside 0–100.
+// malformed model globs, caps for pools that cannot be capped, and caps outside 0–100.
 func (c *Config) validateKeyPolicies() error {
 	seen := make(map[string]bool, len(c.KeyPolicies))
 	for _, policy := range c.KeyPolicies {
@@ -157,13 +176,13 @@ func (c *Config) validateKeyPolicies() error {
 				return fmt.Errorf("access.key-policies: %s: invalid model pattern %q", label, pattern)
 			}
 		}
-		for provider, caps := range policy.Quota {
-			if !slices.Contains(CappableProviders, provider) {
-				return fmt.Errorf("access.key-policies: %s: provider %q cannot be capped (cappable: %s)", label, provider, strings.Join(CappableProviders, ", "))
+		for pool, caps := range policy.Quota {
+			if !slices.Contains(CappablePools, pool) {
+				return fmt.Errorf("access.key-policies: %s: pool %q cannot be capped (cappable: %s)", label, pool, strings.Join(CappablePools, ", "))
 			}
 			for _, window := range QuotaWindows {
 				if limit := caps.Cap(window); limit != nil && (*limit < 0 || *limit > 100) {
-					return fmt.Errorf("access.key-policies: %s: %s %s cap %v is outside 0-100", label, provider, window, *limit)
+					return fmt.Errorf("access.key-policies: %s: %s %s cap %v is outside 0-100", label, pool, window, *limit)
 				}
 			}
 		}
