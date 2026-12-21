@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/api"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/home"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/keyquota"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor"
@@ -79,6 +81,10 @@ func (s *Service) Run(ctx context.Context) error {
 	if !homeEnabled {
 		if errEnsureAuthDir := s.ensureAuthDir(); errEnsureAuthDir != nil {
 			return errEnsureAuthDir
+		}
+		// The key quota ledger lives in the data dir beside the auth dir, so restarts keep it.
+		if authDir, errAuthDir := resolveCooldownStateAuthDir(cfg); errAuthDir == nil && authDir != "" {
+			keyquota.SetDefault(keyquota.New(filepath.Join(filepath.Dir(authDir), keyquota.LedgerFile), nil))
 		}
 		s.applyKVStoreConfig(cfg)
 	}

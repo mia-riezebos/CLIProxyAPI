@@ -23,6 +23,9 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// LedgerFile is the ledger's file name in the data dir, beside the auth dir.
+const LedgerFile = "key-quota.json"
+
 // resetJitter absorbs the drift of reset times derived from Reset-After-Seconds; a reset
 // time that moves later by more than this starts a new window.
 const resetJitter = time.Minute
