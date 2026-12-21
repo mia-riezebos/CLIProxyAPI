@@ -102,12 +102,15 @@ func parseCodexAccessPrograms(body []byte) (codexModelAccessPrograms, error) {
 	return out, nil
 }
 
-// codexUpstreamModel resolves a client-facing model to the slug Codex accounts list.
-func (m *Manager) codexUpstreamModel(model string) string {
+// codexAccountModel resolves a client-facing model to the slug one Codex account lists, the
+// way inference does: strip the account's model prefix and the thinking suffix, then apply
+// the account's own aliases before the global alias table.
+func (m *Manager) codexAccountModel(auth *Auth, model string) string {
+	model = rewriteModelForAuth(strings.TrimSpace(model), auth)
 	if base := thinking.ParseSuffix(model).ModelName; base != "" {
 		model = base
 	}
-	return m.upstreamModel("codex", strings.TrimSpace(model))
+	return m.applyOAuthModelAliasWithResult(auth, model).UpstreamModel
 }
 
 // CodexAccessPrograms merges model's access programs across every enabled Codex account:
@@ -147,8 +150,7 @@ func (m *Manager) codexAccountsOffering(model, program string) map[string]struct
 }
 
 // eachCodexAccountPrograms calls fn with every enabled Codex account's programs for a
-// client-facing model, resolved per account the way inference resolves it: the account's
-// model prefix is stripped before aliases are applied.
+// client-facing model, resolved per account (codexAccountModel).
 func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, programs CodexAccessPrograms)) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -160,7 +162,7 @@ func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, prog
 		if !found {
 			continue
 		}
-		upstream := m.codexUpstreamModel(rewriteModelForAuth(model, auth))
+		upstream := m.codexAccountModel(auth, model)
 		if programs, listed := stored.(codexModelAccessPrograms)[upstream]; listed {
 			fn(id, programs)
 		}

@@ -180,6 +180,24 @@ func TestCodexAccessProgramsMergesAccounts(t *testing.T) {
 	}
 }
 
+// An account's own alias overrides the global table, as it does for inference.
+func TestCodexAccessProgramsUseTheAccountsAlias(t *testing.T) {
+	m := NewManager(nil, nil, nil)
+	m.SetConfig(&internalconfig.Config{})
+	m.RegisterExecutor(&daybreakFixtureExecutor{})
+	m.SetOAuthModelAlias(map[string][]internalconfig.OAuthModelAlias{"codex": {{Name: "gpt-elsewhere", Alias: "fast"}}})
+	enrolled := &Auth{ID: "enrolled", Provider: "codex", Status: StatusActive}
+	SetOAuthModelAliasesAttribute(enrolled, []internalconfig.OAuthModelAlias{{Name: daybreakTestModel, Alias: "fast"}})
+	if _, err := m.Register(context.Background(), enrolled); err != nil {
+		t.Fatal(err)
+	}
+	m.pollCodexAccessPrograms(context.Background())
+
+	if accounts := m.codexAccountsOffering("fast", "daybreak_blue"); len(accounts) != 1 {
+		t.Fatalf("accounts offering Daybreak for the account's alias = %v, want the enrolled account", accounts)
+	}
+}
+
 func TestCodexAccessProgramsStripTheAccountPrefix(t *testing.T) {
 	m := NewManager(nil, nil, nil)
 	m.SetConfig(&internalconfig.Config{})
