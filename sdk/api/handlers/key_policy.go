@@ -10,8 +10,9 @@ import (
 
 // KeyPolicyModels keeps the models the request's client key may use under its
 // access.key-policies entry: models matching its globs, and with a provider allowlist, only
-// those a permitted provider serves. Keys without a policy see every model.
-func (h *BaseAPIHandler) KeyPolicyModels(c *gin.Context, models []map[string]any) []map[string]any {
+// those a provider serves that is both permitted for the key and reachable through one of
+// formats (routing.native-harness). Keys without a policy see every model.
+func (h *BaseAPIHandler) KeyPolicyModels(c *gin.Context, models []map[string]any, formats ...string) []map[string]any {
 	if h == nil || c == nil {
 		return models
 	}
@@ -27,7 +28,13 @@ func (h *BaseAPIHandler) KeyPolicyModels(c *gin.Context, models []map[string]any
 		if !policy.AllowsModel(id) {
 			continue
 		}
-		if len(policy.Providers) > 0 && !slices.ContainsFunc(modelRegistry.GetModelProviders(id), policy.AllowsProvider) {
+		usable := func(provider string) bool {
+			if !policy.AllowsProvider(provider) {
+				return false
+			}
+			return h.AuthManager == nil || len(formats) == 0 || h.anyEntryFormatAllowed([]string{provider}, formats)
+		}
+		if len(policy.Providers) > 0 && !slices.ContainsFunc(modelRegistry.GetModelProviders(id), usable) {
 			continue
 		}
 		out = append(out, model)

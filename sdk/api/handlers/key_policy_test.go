@@ -124,6 +124,25 @@ func TestKeyPolicyProviderAllowlist(t *testing.T) {
 	}
 }
 
+// A model both providers serve is listed only when one provider passes both the key's
+// provider allowlist and routing.native-harness for the endpoint.
+func TestKeyPolicyListsOnlyModelsOneProviderCanServe(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h, _ := newKeyPolicyHandler(t, internalconfig.KeyPolicy{Providers: []string{"claude"}})
+	reg := registry.GetGlobalRegistry()
+	for _, provider := range []string{"claude", "codex"} {
+		clientID := "key-policy-shared-" + provider
+		reg.RegisterClient(clientID, provider, []*registry.ModelInfo{{ID: "shared", Object: "model", OwnedBy: provider}})
+		t.Cleanup(func() { reg.UnregisterClient(clientID) })
+	}
+
+	// Claude is allowed for the key but reachable only over the Claude API; Codex is
+	// reachable over OpenAI but not allowed for the key.
+	if listed := listModels(h, friendKey); slices.Contains(listed, "shared") {
+		t.Fatalf("friend's OpenAI list %v offers a model no permitted provider serves there", listed)
+	}
+}
+
 func TestKeyPolicyQuotaRefusesUntilReset(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
