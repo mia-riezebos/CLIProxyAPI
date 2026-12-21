@@ -51,6 +51,9 @@ const uncappableReason = "no utilization signal"
 // Snapshot reports every pool and every key in cfg.APIKeys. providers names the providers
 // with registered credentials, so uncappable ones are listed too.
 func (l *Ledger) Snapshot(cfg *config.SDKConfig, providers []string) Snapshot {
+	if cfg == nil {
+		cfg = &config.SDKConfig{}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
