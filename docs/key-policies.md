@@ -13,6 +13,7 @@ access:
       name: spacedouut        # label shown in the panel and in refusals
       providers: [codex, antigravity]  # absent or empty allows all
       models: ["gpt-6.2-*", "gemini-*"] # glob patterns; absent or empty allows all
+      daybreak: true          # may select Daybreak on Codex models; default false
       quota:                  # max share of each pool, in percent
         codex: { 5h: 50, weekly: 20 }
         antigravity/gemini: { weekly: 30 }
@@ -27,6 +28,9 @@ access:
   `claude`, `codex`, `devin`, `gemini`, `gemini-cli`, `gemini-interactions`,
   `kimi`, `kimi-ai`, `meta`, `vertex`, `xai`, and the name of each
   `openai-compatibility` entry (or `openai-compatible-<name>`).
+- `daybreak` lets the key select OpenAI's [Daybreak](daybreak.md) access
+  programs. A policy without it allows only the `standard` program. It needs
+  `codex` among the allowed providers.
 - `quota` is keyed by pool, and each pool takes `5h`, `daily` and `weekly`
   caps from 0 to 100. A missing window is uncapped; `0` blocks the pool for
   that key.
@@ -62,6 +66,9 @@ and before it selects a credential, in this order:
    model belongs to. When none remain the request gets
    `429 key_quota_exceeded`, with `Retry-After` set to the seconds until the
    first of those windows resets.
+5. A request that selects Daybreak gets `403 daybreak_not_allowed` unless the
+   policy sets `daybreak: true`, then goes only to enrolled Codex accounts
+   (see [Daybreak](daybreak.md)).
 
 A model served by a capped provider and another provider falls back to the
 other one. The check reads only memory.
@@ -73,15 +80,15 @@ The message names the key by its `name`.
 
 Model lists (`/v1/models`, the Codex catalog, the Claude-format list and
 `/v1beta/models`) show a key with a policy only the models it may request:
-those matching `models` and served by an allowed provider.
+those matching `models` and served by an allowed provider. Without
+`daybreak: true`, the Codex catalog lists only the `standard` program.
 
 ## Quota attribution
 
-While any policy sets a cap, CPA polls every account of a cappable pool once
-per `quota-poll-interval`, using the endpoints the management panel reads:
+CPA polls every account of a cappable pool once per `quota-poll-interval`,
+even before any cap is set, using the endpoints the management panel reads:
 Claude `api/oauth/usage`, Codex `backend-api/wham/usage`, Antigravity
-`v1internal:retrieveUserQuotaSummary`, and Devin `GetUserStatus`. Without
-caps it polls nothing.
+`v1internal:retrieveUserQuotaSummary`, and Devin `GetUserStatus`.
 
 - Each request adds its tokens to a counter for its key, account and pool.
   This happens in memory only.
@@ -119,7 +126,8 @@ curl -X PUT "https://<host>/v8/management/config/access/key-policies" \
 `GET` on the same path reads the list and `DELETE` removes it.
 `access/quota-poll-interval` works the same way. A key-policies write
 answers `400` when a key is missing from `access.api-keys` or has two
-policies, a provider is unknown, a glob is malformed, a quota names a pool
+policies, a provider is unknown, `daybreak` is set without the `codex`
+provider, a glob is malformed, a quota names a pool
 that cannot be capped or a window other than `5h`, `daily` or `weekly`, or a
 cap is outside 0–100.
 
