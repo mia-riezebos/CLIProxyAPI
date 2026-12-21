@@ -1,17 +1,18 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/MoeForge/moego/json"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 )
 
-// executionProviders normalizes the request's candidate providers and applies
-// routing.native-harness for the request's inbound format.
-func (m *Manager) executionProviders(providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) ([]string, error) {
+// executionProviders normalizes the request's candidate providers and applies the client
+// key's model and provider allowlists, routing.native-harness for the request's inbound
+// format, and the key's quota caps, in that order.
+func (m *Manager) executionProviders(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) ([]string, error) {
 	normalized := m.normalizeProviders(providers)
 	if len(normalized) == 0 {
 		return nil, &Error{Code: "provider_not_found", Message: "no provider supplied"}
@@ -20,7 +21,16 @@ func (m *Manager) executionProviders(providers []string, req cliproxyexecutor.Re
 	if requested, _ := opts.Metadata[cliproxyexecutor.RequestedModelMetadataKey].(string); requested != "" {
 		model = requested
 	}
-	return m.restrictProvidersToEntryFormat(normalized, model, opts.SourceFormat.String())
+	format := opts.SourceFormat.String()
+	policy := m.keyPolicy(ctx)
+	allowed, err := restrictProvidersToKeyPolicy(policy, normalized, model, format)
+	if err != nil {
+		return nil, err
+	}
+	if allowed, err = m.restrictProvidersToEntryFormat(allowed, model, format); err != nil {
+		return nil, err
+	}
+	return restrictProvidersToKeyQuota(policy, allowed, format)
 }
 
 // nativeHarnessClients names the client that owns a restricted provider in refusal messages.
@@ -138,15 +148,5 @@ func (e *NativeHarnessError) DirectResponse() bool { return true }
 
 // ResponseBody renders the refusal in the inbound endpoint's error shape.
 func (e *NativeHarnessError) ResponseBody() []byte {
-	var body any
-	switch strings.ToLower(e.Format) {
-	case "claude":
-		body = map[string]any{"type": "error", "error": map[string]any{"type": "permission_error", "message": e.message}}
-	case "gemini", "interactions":
-		body = map[string]any{"error": map[string]any{"code": http.StatusForbidden, "message": e.message, "status": "PERMISSION_DENIED"}}
-	default:
-		body = map[string]any{"error": map[string]any{"message": e.message, "type": "permission_error", "code": "native_harness_required"}}
-	}
-	out, _ := json.Marshal(body)
-	return out
+	return refusalBody(e.Format, http.StatusForbidden, "native_harness_required", e.message)
 }

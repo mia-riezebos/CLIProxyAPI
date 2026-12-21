@@ -409,6 +409,15 @@ func executionErrorMessage(err error) *interfaces.ErrorMessage {
 			}
 			headers = http.Header{"Content-Type": []string{contentType}}
 		}
+		// A local refusal's own headers (Retry-After on a key quota refusal) go to the client.
+		if he, ok := direct.(interface{ Headers() http.Header }); ok {
+			for key, values := range he.Headers() {
+				if headers == nil {
+					headers = http.Header{}
+				}
+				headers[key] = values
+			}
+		}
 		return &interfaces.ErrorMessage{
 			StatusCode:     status,
 			Error:          err,
