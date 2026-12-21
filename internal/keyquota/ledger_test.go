@@ -159,6 +159,24 @@ func TestLedgerZeroesConsumptionAtReset(t *testing.T) {
 	}
 }
 
+func TestLedgerDropsPreResetTokensAtReset(t *testing.T) {
+	clk := &clock{now: start}
+	l := New("", clk.Now)
+	l.Observe("codex-a.json", weekly("codex", 50))
+	l.AddTokens("codex", "codex-a.json", "sk-old", 1000)
+	l.Observe("codex-a.json", weekly("codex", 50)) // flat before the reset: tokens stay pending
+
+	clk.now = weeklyReset.Add(time.Minute)
+	next := weeklyReset.Add(7 * 24 * time.Hour)
+	l.Observe("codex-a.json", []Reading{{Pool: "codex", Window: config.QuotaWindowWeekly, Utilization: 0, ResetsAt: next}})
+	l.AddTokens("codex", "codex-a.json", "sk-new", 500)
+	l.Observe("codex-a.json", []Reading{{Pool: "codex", Window: config.QuotaWindowWeekly, Utilization: 3, ResetsAt: next}})
+
+	snap := l.Snapshot(&config.SDKConfig{APIKeys: []string{"sk-old", "sk-new"}}, nil)
+	approx(t, "old key consumed in new window", snap.Keys[0].Usage["codex"][config.QuotaWindowWeekly].Consumed, 0)
+	approx(t, "new key consumed in new window", snap.Keys[1].Usage["codex"][config.QuotaWindowWeekly].Consumed, 3)
+}
+
 func TestLedgerSurvivesRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), LedgerFile)
 	clk := &clock{now: start}

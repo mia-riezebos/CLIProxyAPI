@@ -156,9 +156,12 @@ func (l *Ledger) Observe(authID string, readings []Reading) {
 func (w *window) observe(r Reading, now time.Time) {
 	switch {
 	case !now.Before(w.ResetsAt) || r.ResetsAt.Sub(w.ResetsAt) > resetJitter:
-		// The window reset since the last poll; this reading's use is all new.
+		// The window reset since the last poll; this reading's use is all new. Pending tokens
+		// that this reading doesn't account for date from before the reset, so drop them
+		// rather than let them claim a share of the new window's first rise.
 		w.Consumed = nil
 		w.attribute(r.Utilization)
+		w.Pending = nil
 	case r.Utilization > w.Utilization:
 		w.attribute(r.Utilization - w.Utilization)
 	}
