@@ -23,7 +23,6 @@ const (
 	codexAccessProgramsURL        = "https://chatgpt.com/backend-api/codex/models"
 	codexAccessProgramsLimit      = 8 << 20
 	accessProgramNotEnabled       = "access_program_not_enabled"
-	KeyPolicyDaybreakNotAllowed   = "daybreak_not_allowed"
 	codexCatalogClientVersion     = "0.154.0" // the Codex CLI version the executor's User-Agent claims
 	codexAccessProgramsOriginator = "codex-tui"
 )

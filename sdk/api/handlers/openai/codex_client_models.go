@@ -1,9 +1,12 @@
 package openai
 
 import (
+	"slices"
+
 	codexmodels "github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/models"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	responsesclaude "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/claude/openai/responses"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
 func (h *OpenAIAPIHandler) codexClientModelsResponse(clientVersion ...string) map[string]any {
@@ -33,6 +36,30 @@ func (h *OpenAIAPIHandler) codexClientModelsResponseFor(models []map[string]any,
 	}
 	modelRegistry := registry.GetGlobalRegistry()
 	return codexmodels.BuildResponseForClientWithToolCapabilities(models, modelRegistry.GetModelProviders, modelRegistry.GetResponsesWebSearchCapability, applyPatchCapabilityForModel, toolSearchCapabilityForModel, optimizeMultiAgentV2, version)
+}
+
+// applyCodexAccessPrograms sets each Codex catalog entry's available_access_programs to what
+// the upstream Codex accounts report for its model (programs). Entries no account reports
+// keep the template's standard-only programs. Without daybreak, the key sees only the
+// standard program.
+func applyCodexAccessPrograms(catalog map[string]any, programs func(model string) (coreauth.CodexAccessPrograms, bool), daybreak bool) {
+	models, _ := catalog["models"].([]map[string]any)
+	for _, entry := range models {
+		slug, _ := entry["slug"].(string)
+		reported, ok := programs(slug)
+		if !ok {
+			continue
+		}
+		if !daybreak {
+			reported.Cyber = slices.DeleteFunc(slices.Clone(reported.Cyber), func(program string) bool {
+				return program != coreauth.CyberProgramStandard
+			})
+			if reported.DaybreakAvailability == coreauth.DaybreakAvailable {
+				reported.DaybreakAvailability = coreauth.DaybreakEnrollmentRequired
+			}
+		}
+		entry["available_access_programs"] = reported
+	}
 }
 
 // CodexClientModelsResponse builds a Codex client model response.

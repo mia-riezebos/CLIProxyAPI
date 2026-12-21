@@ -20,6 +20,7 @@ const (
 	KeyPolicyModelNotAllowed    = "model_not_allowed"
 	KeyPolicyProviderNotAllowed = "provider_not_allowed"
 	KeyPolicyQuotaExceeded      = "key_quota_exceeded"
+	KeyPolicyDaybreakNotAllowed = "daybreak_not_allowed"
 )
 
 // keyPolicy returns the access.key-policies entry for the request's client key, or nil.
