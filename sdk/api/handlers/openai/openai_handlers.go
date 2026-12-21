@@ -71,7 +71,7 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 			key, _ := c.Get("userApiKey")
 			policy := h.CurrentConfig().KeyPolicy(fmt.Sprint(key))
 			// Daybreak is a Codex feature: only Codex itself sees it offered.
-			daybreak := (policy == nil || policy.Daybreak) && coreauth.IsCodexClientRequest(c.Request.Context(), c.Request.Header)
+			daybreak := (policy == nil || policy.Daybreak) && coreauth.IsDaybreakClientRequest(c.Request.Context(), c.Request.Header)
 			applyCodexAccessPrograms(catalog, h.AuthManager.CodexAccessPrograms, daybreak)
 		}
 		body, errMarshal := codexmodels.MarshalCompact(catalog)
