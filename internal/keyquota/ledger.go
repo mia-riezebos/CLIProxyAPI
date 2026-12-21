@@ -61,6 +61,9 @@ type window struct {
 	ResetsAt    time.Time `json:"resets_at"`
 	// Pending counts each key's tokens since utilization last rose.
 	Pending map[string]int64 `json:"pending,omitempty"`
+	// NextWindow counts tokens sent after ResetsAt passed but before a poll confirmed the
+	// reset. They belong to the new window and become its Pending tokens.
+	NextWindow map[string]int64 `json:"next_window,omitempty"`
 	// Consumed holds each key's attributed percentage points in the current window.
 	Consumed map[string]float64 `json:"consumed,omitempty"`
 }
@@ -122,11 +125,16 @@ func (l *Ledger) AddTokens(pool, authID, key string, tokens int64) {
 	if acct == nil {
 		return
 	}
+	now := l.now()
 	for _, w := range acct.Windows {
-		if w.Pending == nil {
-			w.Pending = map[string]int64{}
+		counts := &w.Pending
+		if !now.Before(w.ResetsAt) {
+			counts = &w.NextWindow
 		}
-		w.Pending[key] += tokens
+		if *counts == nil {
+			*counts = map[string]int64{}
+		}
+		(*counts)[key] += tokens
 	}
 }
 
@@ -156,12 +164,11 @@ func (l *Ledger) Observe(authID string, readings []Reading) {
 func (w *window) observe(r Reading, now time.Time) {
 	switch {
 	case !now.Before(w.ResetsAt) || r.ResetsAt.Sub(w.ResetsAt) > resetJitter:
-		// The window reset since the last poll; this reading's use is all new. Pending tokens
-		// that this reading doesn't account for date from before the reset, so drop them
-		// rather than let them claim a share of the new window's first rise.
+		// The window reset since the last poll; this reading's use is all new. Only tokens
+		// sent after the old window ended can have caused it, so drop the rest.
 		w.Consumed = nil
+		w.Pending, w.NextWindow = w.NextWindow, nil
 		w.attribute(r.Utilization)
-		w.Pending = nil
 	case r.Utilization > w.Utilization:
 		w.attribute(r.Utilization - w.Utilization)
 	}

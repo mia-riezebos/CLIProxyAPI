@@ -168,8 +168,8 @@ func TestLedgerDropsPreResetTokensAtReset(t *testing.T) {
 
 	clk.now = weeklyReset.Add(time.Minute)
 	next := weeklyReset.Add(7 * 24 * time.Hour)
+	l.AddTokens("codex", "codex-a.json", "sk-new", 500) // after the reset, before a poll confirms it
 	l.Observe("codex-a.json", []Reading{{Pool: "codex", Window: config.QuotaWindowWeekly, Utilization: 0, ResetsAt: next}})
-	l.AddTokens("codex", "codex-a.json", "sk-new", 500)
 	l.Observe("codex-a.json", []Reading{{Pool: "codex", Window: config.QuotaWindowWeekly, Utilization: 3, ResetsAt: next}})
 
 	snap := l.Snapshot(&config.SDKConfig{APIKeys: []string{"sk-old", "sk-new"}}, nil)

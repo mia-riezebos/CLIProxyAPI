@@ -204,3 +204,7 @@ native harness routing. They do not cover plugin executors selected by a
 plugin model router, Home mode, or the Codex Realtime and Live endpoints.
 Plugin providers cannot be named in `providers`. API-key credentials are not
 polled; only subscription accounts carry a pooled quota.
+The quota gate picks an Antigravity request's pool from the global
+`oauth-model-alias` table, before an account is chosen. An account whose own
+alias list maps the same name to a model in the other group is checked against
+the wrong pool; usage is still recorded against the right one.
