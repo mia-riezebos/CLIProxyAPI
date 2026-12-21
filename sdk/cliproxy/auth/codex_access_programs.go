@@ -103,14 +103,15 @@ func parseCodexAccessPrograms(body []byte) (codexModelAccessPrograms, error) {
 }
 
 // codexAccountModel resolves a client-facing model to the slug one Codex account lists, the
-// way inference does: strip the account's model prefix and the thinking suffix, then apply
-// the account's own aliases before the global alias table.
+// way inference does: strip the account's model prefix, apply the account's own aliases
+// before the global alias table, and drop any thinking suffix, which the catalog never
+// carries (an alias may add one, e.g. gpt-6.2-sol(high)).
 func (m *Manager) codexAccountModel(auth *Auth, model string) string {
-	model = rewriteModelForAuth(strings.TrimSpace(model), auth)
+	model = m.applyOAuthModelAliasWithResult(auth, rewriteModelForAuth(strings.TrimSpace(model), auth)).UpstreamModel
 	if base := thinking.ParseSuffix(model).ModelName; base != "" {
 		model = base
 	}
-	return m.applyOAuthModelAliasWithResult(auth, model).UpstreamModel
+	return model
 }
 
 // CodexAccessPrograms merges model's access programs across every enabled Codex account:

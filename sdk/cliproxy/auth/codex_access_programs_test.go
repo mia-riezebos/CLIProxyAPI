@@ -187,7 +187,11 @@ func TestCodexAccessProgramsUseTheAccountsAlias(t *testing.T) {
 	m.RegisterExecutor(&daybreakFixtureExecutor{})
 	m.SetOAuthModelAlias(map[string][]internalconfig.OAuthModelAlias{"codex": {{Name: "gpt-elsewhere", Alias: "fast"}}})
 	enrolled := &Auth{ID: "enrolled", Provider: "codex", Status: StatusActive}
-	SetOAuthModelAliasesAttribute(enrolled, []internalconfig.OAuthModelAlias{{Name: daybreakTestModel, Alias: "fast"}})
+	SetOAuthModelAliasesAttribute(enrolled, []internalconfig.OAuthModelAlias{
+		{Name: daybreakTestModel, Alias: "fast"},
+		// A reasoning preset carries a thinking suffix the catalog slug doesn't.
+		{Name: daybreakTestModel + "(high)", Alias: "fast-high"},
+	})
 	if _, err := m.Register(context.Background(), enrolled); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +199,9 @@ func TestCodexAccessProgramsUseTheAccountsAlias(t *testing.T) {
 
 	if accounts := m.codexAccountsOffering("fast", "daybreak_blue"); len(accounts) != 1 {
 		t.Fatalf("accounts offering Daybreak for the account's alias = %v, want the enrolled account", accounts)
+	}
+	if accounts := m.codexAccountsOffering("fast-high", "daybreak_blue"); len(accounts) != 1 {
+		t.Fatalf("accounts offering Daybreak for a suffixed alias = %v, want the enrolled account", accounts)
 	}
 }
 
