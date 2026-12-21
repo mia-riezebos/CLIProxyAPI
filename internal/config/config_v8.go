@@ -976,7 +976,7 @@ func ValidateV8Config(data []byte) error {
 	if errDecode := decoder.Decode(&cfg); errDecode != nil {
 		return errDecode
 	}
-	if err := cfg.SDKConfig.validateKeyPolicies(); err != nil {
+	if err := (*Config)(&cfg).validateKeyPolicies(); err != nil {
 		return err
 	}
 	return cfg.Models.Validate()

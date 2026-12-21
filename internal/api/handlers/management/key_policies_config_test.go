@@ -42,7 +42,7 @@ func serveKeyPolicies(router *gin.Engine, method, body string) *httptest.Respons
 
 func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 	router, path := newKeyPolicyConfigRouter(t)
-	body := `[{"key":"sk-friend-f3a9","name":"spacedouut","models":["gpt-6.2-*"],"quota":{"codex":{"5h":50,"weekly":20},"claude":{"weekly":10}}}]`
+	body := `[{"key":"sk-friend-f3a9","name":"spacedouut","providers":["codex"],"models":["gpt-6.2-*"],"quota":{"codex":{"5h":50,"weekly":20},"claude":{"weekly":10}}}]`
 	if rec := serveKeyPolicies(router, http.MethodPut, body); rec.Code != http.StatusOK {
 		t.Fatalf("PUT key-policies: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -52,7 +52,7 @@ func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := saved.KeyPolicy("sk-friend-f3a9")
-	if policy == nil || policy.Name != "spacedouut" || !policy.AllowsModel("gpt-6.2-sol") || policy.AllowsModel("claude-opus-5-5") {
+	if policy == nil || policy.Name != "spacedouut" || !policy.AllowsModel("gpt-6.2-sol") || policy.AllowsModel("claude-opus-5-5") || !policy.AllowsProvider("codex") || policy.AllowsProvider("claude") {
 		t.Fatalf("saved policy = %+v", policy)
 	}
 	if caps := policy.Quota["codex"]; caps.FiveHour == nil || *caps.FiveHour != 50 || caps.Weekly == nil || *caps.Weekly != 20 {
@@ -70,7 +70,7 @@ func TestConfigV8KeyPoliciesRoundTrip(t *testing.T) {
 		t.Fatalf("GET key-policies: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	got := rec.Body.String()
-	for path, want := range map[string]string{"0.key": "sk-friend-f3a9", "0.name": "spacedouut", "0.models.0": "gpt-6.2-*", "0.quota.codex.5h": "50", "0.quota.codex.weekly": "20", "0.quota.claude.weekly": "10"} {
+	for path, want := range map[string]string{"0.key": "sk-friend-f3a9", "0.name": "spacedouut", "0.providers.0": "codex", "0.models.0": "gpt-6.2-*", "0.quota.codex.5h": "50", "0.quota.codex.weekly": "20", "0.quota.claude.weekly": "10"} {
 		if value := ojson.Get(got, path).String(); value != want {
 			t.Errorf("GET %s = %q, want %q; body=%s", path, value, want, got)
 		}
@@ -81,6 +81,7 @@ func TestConfigV8KeyPoliciesRejectInvalidWrites(t *testing.T) {
 	for name, body := range map[string]string{
 		"unknown key":         `[{"key":"sk-stranger-0000"}]`,
 		"duplicate key":       `[{"key":"sk-friend-f3a9"},{"key":"sk-friend-f3a9"}]`,
+		"unknown provider":    `[{"key":"sk-friend-f3a9","providers":["codx"]}]`,
 		"bad glob":            `[{"key":"sk-friend-f3a9","models":["gpt-[6"]}]`,
 		"cap above 100":       `[{"key":"sk-friend-f3a9","quota":{"codex":{"weekly":120}}}]`,
 		"negative cap":        `[{"key":"sk-friend-f3a9","quota":{"claude":{"5h":-1}}}]`,

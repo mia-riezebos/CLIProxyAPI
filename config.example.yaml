@@ -141,6 +141,7 @@ access:
   # key-policies:
   #   - key: "your-api-key-2"     # must match an entry in api-keys
   #     name: "friend"            # label shown in the panel and in refusals
+  #     providers: ["codex"]      # upstream providers the key may use; absent or empty allows all
   #     models: ["gpt-6.2-*"]     # glob patterns; absent or empty allows every model
   #     quota:                    # max share of the pooled subscription, in percent
   #       codex: { 5h: 50, weekly: 20 }

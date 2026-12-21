@@ -27,6 +27,9 @@ type KeyPolicy struct {
 	Key string `yaml:"key" json:"key"`
 	// Name labels the key in the management panel and in refusals.
 	Name string `yaml:"name,omitempty" json:"name,omitempty"`
+	// Providers are the upstream providers the key may be routed to. Absent or empty allows
+	// every provider.
+	Providers []string `yaml:"providers,omitempty" json:"providers,omitempty"`
 	// Models are glob patterns (path.Match syntax) of the models the key may request.
 	// Absent or empty allows every model.
 	Models []string `yaml:"models,omitempty" json:"models,omitempty"`
@@ -79,6 +82,37 @@ func (p *KeyPolicy) AllowsModel(model string) bool {
 	return false
 }
 
+// AllowsProvider reports whether the policy lets its key be routed to provider.
+func (p *KeyPolicy) AllowsProvider(provider string) bool {
+	if p == nil || len(p.Providers) == 0 {
+		return true
+	}
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	return slices.ContainsFunc(p.Providers, func(allowed string) bool {
+		return strings.ToLower(strings.TrimSpace(allowed)) == provider
+	})
+}
+
+// builtinProviders are the provider identifiers of CPA's own executors. OpenAI-compatible
+// providers add "openai-compatible-<name>" for each openai-compatibility entry.
+var builtinProviders = []string{
+	"aistudio", "antigravity", "claude", "codex", "devin", "gemini", "gemini-cli",
+	"gemini-interactions", "kimi", "kimi-ai", "meta", "vertex", "xai",
+}
+
+// knownProvider reports whether provider names a built-in or configured OpenAI-compatible
+// provider.
+func (cfg *Config) knownProvider(provider string) bool {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	if slices.Contains(builtinProviders, provider) {
+		return true
+	}
+	return slices.ContainsFunc(cfg.OpenAICompatibility, func(compat OpenAICompatibility) bool {
+		name := strings.ToLower(strings.TrimSpace(compat.Name))
+		return name != "" && (provider == name || provider == "openai-compatible-"+name)
+	})
+}
+
 // DisplayName is the policy's name, or the masked key when it has none.
 func (p *KeyPolicy) DisplayName() string {
 	if p.Name != "" {
@@ -100,9 +134,9 @@ func MaskKey(key string) string {
 	return prefix + "…" + key[len(key)-tail:]
 }
 
-// validateKeyPolicies rejects policies for unknown keys, duplicate keys, malformed model
-// globs, caps for providers that cannot be capped, and caps outside 0–100.
-func (c *SDKConfig) validateKeyPolicies() error {
+// validateKeyPolicies rejects policies for unknown keys, duplicate keys, unknown providers,
+// malformed model globs, caps for providers that cannot be capped, and caps outside 0–100.
+func (c *Config) validateKeyPolicies() error {
 	seen := make(map[string]bool, len(c.KeyPolicies))
 	for _, policy := range c.KeyPolicies {
 		label := policy.DisplayName()
@@ -113,6 +147,11 @@ func (c *SDKConfig) validateKeyPolicies() error {
 			return fmt.Errorf("access.key-policies: key %s has more than one policy", label)
 		}
 		seen[policy.Key] = true
+		for _, provider := range policy.Providers {
+			if !c.knownProvider(provider) {
+				return fmt.Errorf("access.key-policies: %s: unknown provider %q", label, provider)
+			}
+		}
 		for _, pattern := range policy.Models {
 			if _, err := path.Match(pattern, ""); err != nil || strings.TrimSpace(pattern) == "" {
 				return fmt.Errorf("access.key-policies: %s: invalid model pattern %q", label, pattern)
