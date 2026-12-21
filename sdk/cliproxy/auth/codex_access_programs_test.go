@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
 	internalconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
@@ -24,6 +25,7 @@ const daybreakTestModel = "gpt-daybreak-test"
 var daybreakTestCatalogs = map[string]string{
 	"enrolled": `{"models":[{"slug":"` + daybreakTestModel + `","available_access_programs":{"cyber":["standard","daybreak_blue"],"daybreak_availability":"available"}}]}`,
 	"standard": `{"models":[{"slug":"` + daybreakTestModel + `","available_access_programs":{"cyber":["standard"],"daybreak_availability":"enrollment_required"}}]}`,
+	"empty":    `{"models":[{"slug":"` + daybreakTestModel + `","available_access_programs":{"cyber":[]}}]}`,
 }
 
 // daybreakFixtureExecutor answers catalog polls per account and records which account
@@ -167,5 +169,30 @@ func TestCodexAccessProgramsMergesAccounts(t *testing.T) {
 	}
 	if _, ok := m.CodexAccessPrograms("gpt-unlisted"); ok {
 		t.Fatal("a model no account lists has programs")
+	}
+
+	// Codex rejects a catalog whose cyber list is null, so explicit metadata with no
+	// programs must stay an empty array.
+	m, _ = newDaybreakManager(t, false, "empty")
+	programs, ok = m.CodexAccessPrograms(daybreakTestModel)
+	if body, _ := json.Marshal(programs); !ok || !strings.Contains(string(body), `"cyber":[]`) {
+		t.Fatalf("empty programs = %s, %v; want cyber []", body, ok)
+	}
+}
+
+func TestCodexAccessProgramsStripTheAccountPrefix(t *testing.T) {
+	m := NewManager(nil, nil, nil)
+	m.SetConfig(&internalconfig.Config{})
+	m.RegisterExecutor(&daybreakFixtureExecutor{})
+	if _, err := m.Register(context.Background(), &Auth{ID: "enrolled", Provider: "codex", Prefix: "work", Status: StatusActive}); err != nil {
+		t.Fatal(err)
+	}
+	m.pollCodexAccessPrograms(context.Background())
+
+	if programs, ok := m.CodexAccessPrograms("work/" + daybreakTestModel); !ok || !slices.Contains(programs.Cyber, "daybreak_blue") {
+		t.Fatalf("prefixed model programs = %+v, %v", programs, ok)
+	}
+	if accounts := m.codexAccountsOffering("work/"+daybreakTestModel, "daybreak_blue"); len(accounts) != 1 {
+		t.Fatalf("accounts offering Daybreak for the prefixed model = %v", accounts)
 	}
 }

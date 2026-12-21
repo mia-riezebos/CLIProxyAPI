@@ -114,9 +114,13 @@ func (m *Manager) codexUpstreamModel(model string) string {
 // a program is offered when any account offers it, and Daybreak is available when any
 // account has it. ok is false when no account has reported programs for model.
 func (m *Manager) CodexAccessPrograms(model string) (programs CodexAccessPrograms, ok bool) {
-	model = m.codexUpstreamModel(model)
 	m.eachCodexAccountPrograms(model, func(_ string, account CodexAccessPrograms) {
 		ok = true
+		if programs.Cyber == nil {
+			// An account that reports metadata with no programs still lists []: Codex
+			// rejects a catalog whose cyber list is null.
+			programs.Cyber = []string{}
+		}
 		for _, program := range account.Cyber {
 			if !slices.Contains(programs.Cyber, program) {
 				programs.Cyber = append(programs.Cyber, program)
@@ -134,7 +138,7 @@ func (m *Manager) CodexAccessPrograms(model string) (programs CodexAccessProgram
 // model.
 func (m *Manager) codexAccountsOffering(model, program string) map[string]struct{} {
 	accounts := make(map[string]struct{})
-	m.eachCodexAccountPrograms(m.codexUpstreamModel(model), func(id string, account CodexAccessPrograms) {
+	m.eachCodexAccountPrograms(model, func(id string, account CodexAccessPrograms) {
 		if slices.Contains(account.Cyber, program) {
 			accounts[id] = struct{}{}
 		}
@@ -142,8 +146,9 @@ func (m *Manager) codexAccountsOffering(model, program string) map[string]struct
 	return accounts
 }
 
-// eachCodexAccountPrograms calls fn with every enabled Codex account's programs for the
-// upstream model slug.
+// eachCodexAccountPrograms calls fn with every enabled Codex account's programs for a
+// client-facing model, resolved per account the way inference resolves it: the account's
+// model prefix is stripped before aliases are applied.
 func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, programs CodexAccessPrograms)) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -155,7 +160,8 @@ func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, prog
 		if !found {
 			continue
 		}
-		if programs, listed := stored.(codexModelAccessPrograms)[model]; listed {
+		upstream := m.codexUpstreamModel(rewriteModelForAuth(model, auth))
+		if programs, listed := stored.(codexModelAccessPrograms)[upstream]; listed {
 			fn(id, programs)
 		}
 	}
