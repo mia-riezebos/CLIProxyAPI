@@ -259,7 +259,7 @@ func (m *Manager) Execute(ctx context.Context, providers []string, req cliproxye
 	ctx = WithCodexClientRequest(ctx, isOpenAIImageExecutionOptions(opts) || IsCodexClientRequest(ctx, opts.Headers))
 	ctx = coreusage.CaptureIdentity(ctx)
 	ctx = contextWithInFlightScope(ctx, scope)
-	normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
+	ctx, normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
 	if errProviders != nil {
 		return cliproxyexecutor.Response{}, errProviders
 	}
@@ -426,7 +426,7 @@ func (m *Manager) ExecuteCount(ctx context.Context, providers []string, req clip
 	ctx = WithCodexClientRequest(ctx, IsCodexClientRequest(ctx, opts.Headers))
 	ctx = coreusage.CaptureIdentity(ctx)
 	ctx = contextWithInFlightScope(ctx, scope)
-	normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
+	ctx, normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
 	if errProviders != nil {
 		return cliproxyexecutor.Response{}, errProviders
 	}
@@ -505,7 +505,7 @@ func (m *Manager) ExecuteStream(ctx context.Context, providers []string, req cli
 			defer unlockSession()
 		}
 	}
-	normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
+	ctx, normalized, errProviders := m.executionProviders(ctx, providers, req, opts)
 	if errProviders != nil {
 		return nil, errProviders
 	}

@@ -201,9 +201,11 @@ type Manager struct {
 	hook                      Hook
 	resultPolicy              atomic.Pointer[resultPolicyHolder]
 	mu                        sync.RWMutex
-	selectorMu                sync.Mutex
-	configCooldownMu          sync.Mutex
-	syncSchedulerMu           sync.Mutex
+	// codexAccessPrograms maps Codex account IDs to their polled codexModelAccessPrograms.
+	codexAccessPrograms sync.Map
+	selectorMu          sync.Mutex
+	configCooldownMu    sync.Mutex
+	syncSchedulerMu     sync.Mutex
 	// executionSeq stamps upstream dispatches with a monotonic sequence used
 	// to reject cooldown clears from executions dispatched before the cooldown.
 	executionSeq       atomic.Uint64

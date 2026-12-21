@@ -11,11 +11,12 @@ import (
 
 // executionProviders normalizes the request's candidate providers and applies the client
 // key's model and provider allowlists, routing.native-harness for the request's inbound
-// format, and the key's quota caps, in that order.
-func (m *Manager) executionProviders(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) ([]string, error) {
+// format, the key's quota caps, and Daybreak eligibility, in that order. The returned
+// context narrows account selection for a Daybreak request.
+func (m *Manager) executionProviders(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) (context.Context, []string, error) {
 	normalized := m.normalizeProviders(providers)
 	if len(normalized) == 0 {
-		return nil, &Error{Code: "provider_not_found", Message: "no provider supplied"}
+		return ctx, nil, &Error{Code: "provider_not_found", Message: "no provider supplied"}
 	}
 	model := req.Model
 	if requested, _ := opts.Metadata[cliproxyexecutor.RequestedModelMetadataKey].(string); requested != "" {
@@ -25,12 +26,15 @@ func (m *Manager) executionProviders(ctx context.Context, providers []string, re
 	policy := m.keyPolicy(ctx)
 	allowed, err := restrictProvidersToKeyPolicy(policy, normalized, model, format)
 	if err != nil {
-		return nil, err
+		return ctx, nil, err
 	}
 	if allowed, err = m.restrictProvidersToEntryFormat(allowed, model, format); err != nil {
-		return nil, err
+		return ctx, nil, err
 	}
-	return m.restrictProvidersToKeyQuota(policy, allowed, model, format)
+	if allowed, err = m.restrictProvidersToKeyQuota(policy, allowed, model, format); err != nil {
+		return ctx, nil, err
+	}
+	return m.restrictToDaybreakAccounts(ctx, policy, allowed, req, model, format)
 }
 
 // nativeHarnessClients names the client that owns a restricted provider in refusal messages.

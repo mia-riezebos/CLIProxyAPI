@@ -40,10 +40,12 @@ var antigravityQuotaURLs = []string{
 // StartKeyQuotaPolling polls every account's usage endpoint each access.quota-poll-interval
 // until ctx ends, attributing utilization to client keys. It polls even before any cap
 // exists: the management panel offers cap inputs only for pool windows it has seen reported.
+// Each round also refreshes every Codex account's access programs (Daybreak).
 func (m *Manager) StartKeyQuotaPolling(ctx context.Context) {
 	go func() {
 		for {
 			m.pollKeyQuota(ctx)
+			m.pollCodexAccessPrograms(ctx)
 			interval := internalconfig.DefaultQuotaPollInterval
 			if cfg := m.runtimeConfigSnapshot(); cfg != nil {
 				interval = cfg.QuotaPoll()
@@ -79,8 +81,14 @@ func (m *Manager) pollKeyQuota(ctx context.Context) {
 	}
 }
 
-// pollJSON sends one request with the account's credentials and returns a 2xx body.
+// pollJSON sends one request with the account's credentials and returns a 2xx body of at
+// most 1 MiB.
 func (m *Manager) pollJSON(ctx context.Context, auth *Auth, method, url string, body []byte, headers map[string]string) ([]byte, error) {
+	return m.pollJSONLimit(ctx, auth, method, url, body, headers, 1<<20)
+}
+
+// pollJSONLimit is pollJSON with a body limit of limit bytes.
+func (m *Manager) pollJSONLimit(ctx context.Context, auth *Auth, method, url string, body []byte, headers map[string]string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -93,7 +101,7 @@ func (m *Manager) pollJSON(ctx context.Context, auth *Auth, method, url string, 
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return nil, err
 	}
