@@ -43,6 +43,9 @@ type KeyPolicy struct {
 	// Quota caps the key's share of each pool, keyed by pool id (see CappablePools), in
 	// percent of the pool.
 	Quota map[string]QuotaCaps `yaml:"quota,omitempty" json:"quota,omitempty"`
+	// Daybreak lets the key select OpenAI's Daybreak access programs on Codex models.
+	// Absent means false: the key sees and may request only the standard program.
+	Daybreak bool `yaml:"daybreak,omitempty" json:"daybreak,omitempty"`
 }
 
 // QuotaCaps holds a key's caps for one pool's quota windows, in percent of the pool.
@@ -154,7 +157,8 @@ func MaskKey(key string) string {
 }
 
 // validateKeyPolicies rejects policies for unknown keys, duplicate keys, unknown providers,
-// malformed model globs, caps for pools that cannot be capped, and caps outside 0–100.
+// Daybreak without the codex provider, malformed model globs, caps for pools that cannot be
+// capped, and caps outside 0–100.
 func (c *Config) validateKeyPolicies() error {
 	seen := make(map[string]bool, len(c.KeyPolicies))
 	for _, policy := range c.KeyPolicies {
@@ -170,6 +174,9 @@ func (c *Config) validateKeyPolicies() error {
 			if !c.knownProvider(provider) {
 				return fmt.Errorf("access.key-policies: %s: unknown provider %q", label, provider)
 			}
+		}
+		if policy.Daybreak && !policy.AllowsProvider("codex") {
+			return fmt.Errorf("access.key-policies: %s: daybreak needs the codex provider", label)
 		}
 		for _, pattern := range policy.Models {
 			if _, err := path.Match(pattern, ""); err != nil || strings.TrimSpace(pattern) == "" {
