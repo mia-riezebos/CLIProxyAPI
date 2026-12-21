@@ -38,8 +38,8 @@ var antigravityQuotaURLs = []string{
 }
 
 // StartKeyQuotaPolling polls every account's usage endpoint each access.quota-poll-interval
-// until ctx ends, attributing utilization to client keys. It only polls while some key
-// policy sets a quota cap, so installations without caps make no extra upstream calls.
+// until ctx ends, attributing utilization to client keys. It polls even before any cap
+// exists: the management panel offers cap inputs only for pool windows it has seen reported.
 func (m *Manager) StartKeyQuotaPolling(ctx context.Context) {
 	go func() {
 		for {
@@ -59,10 +59,6 @@ func (m *Manager) StartKeyQuotaPolling(ctx context.Context) {
 
 // pollKeyQuota polls each account once, then saves the ledger.
 func (m *Manager) pollKeyQuota(ctx context.Context) {
-	cfg := m.runtimeConfigSnapshot()
-	if cfg == nil || !anyQuotaCap(cfg.KeyPolicies) {
-		return
-	}
 	ledger := keyquota.Default()
 	for _, auth := range m.List() {
 		source := quotaSources[auth.Provider]
@@ -81,15 +77,6 @@ func (m *Manager) pollKeyQuota(ctx context.Context) {
 	if err := ledger.Save(); err != nil {
 		log.Warnf("key quota: save ledger: %v", err)
 	}
-}
-
-func anyQuotaCap(policies []internalconfig.KeyPolicy) bool {
-	for _, policy := range policies {
-		if len(policy.Quota) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // pollJSON sends one request with the account's credentials and returns a 2xx body.

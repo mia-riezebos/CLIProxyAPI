@@ -107,16 +107,16 @@ func TestKeyQuotaPollAttributesAntigravityGroupsAndDevinDaily(t *testing.T) {
 	}
 }
 
-func TestKeyQuotaPollIsOffWithoutCaps(t *testing.T) {
+func TestKeyQuotaPollRunsBeforeAnyCap(t *testing.T) {
 	antigravity := &quotaFixtureExecutor{id: "antigravity", body: func() string { return `{}` }}
 	m := NewManager(nil, nil, nil)
-	m.SetConfig(&internalconfig.Config{SDKConfig: internalconfig.SDKConfig{APIKeys: []string{"sk-friend"}, KeyPolicies: []internalconfig.KeyPolicy{{Key: "sk-friend", Models: []string{"gpt-*"}}}}})
+	m.SetConfig(&internalconfig.Config{SDKConfig: internalconfig.SDKConfig{APIKeys: []string{"sk-friend"}}})
 	m.RegisterExecutor(antigravity)
 	if _, err := m.Register(context.Background(), &Auth{ID: "ag.json", Provider: "antigravity", Status: StatusActive, Metadata: map[string]any{"project_id": "p"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.pollKeyQuota(context.Background())
-	if len(antigravity.urls) != 0 {
-		t.Fatalf("polled %v with no quota caps configured", antigravity.urls)
+	if len(antigravity.urls) == 0 {
+		t.Fatal("no usage endpoint polled without caps; the panel needs reported windows to offer cap inputs")
 	}
 }
