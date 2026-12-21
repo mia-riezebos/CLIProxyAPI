@@ -170,30 +170,11 @@ func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, prog
 	}
 }
 
-// codexOriginators are the official Codex clients' originators (openai/codex
-// codex-rs/otel/src/metrics/tags.rs), which lead their User-Agent. IsCodexClientRequest
-// misses some of them, such as the VS Code extension.
-var codexOriginators = []string{"codex_cli_rs", "codex-tui", "codex_vscode", "codex_exec", "codex-cli", "codex_sdk_ts", "codex-app-server-sdk"}
-
-// IsDaybreakClientRequest reports whether a request comes from an official Codex client,
-// the only clients Daybreak is offered to. It trusts the User-Agent, like native-harness
-// routing trusts the API format: it keeps Daybreak inside Codex, not out of a key holder's
-// reach. Key policies decide who may use Daybreak at all.
-func IsDaybreakClientRequest(ctx context.Context, headers http.Header) bool {
-	if IsCodexClientRequest(ctx, headers) {
-		return true
-	}
-	userAgent := strings.ToLower(headerValueFromHTTPHeader(headers, "User-Agent"))
-	return slices.ContainsFunc(codexOriginators, func(originator string) bool {
-		return userAgent == originator || strings.HasPrefix(userAgent, originator+"/")
-	})
-}
-
 type daybreakAccountsContextKey struct{}
 
 // restrictToDaybreakAccounts handles a request that selects a non-Standard access program.
 // Daybreak is a Codex feature, so it refuses any client but Codex itself (by its
-// User-Agent, as IsDaybreakClientRequest detects it) and any key whose policy does not allow
+// User-Agent, as IsCodexClientRequest detects it) and any key whose policy does not allow
 // Daybreak. It keeps only the codex provider and narrows account selection to Codex
 // accounts that accept the program. With none, it refuses the request the way the ChatGPT
 // backend refuses an account that is not enrolled.
@@ -202,7 +183,7 @@ func (m *Manager) restrictToDaybreakAccounts(ctx context.Context, policy *intern
 	if !isDaybreakProgram(program) {
 		return ctx, providers, nil
 	}
-	if !IsDaybreakClientRequest(ctx, opts.Headers) {
+	if !IsCodexClientRequest(ctx, opts.Headers) {
 		return ctx, nil, &KeyPolicyError{Code: DaybreakRequiresCodex, Format: format, status: http.StatusForbidden,
 			message: fmt.Sprintf("%s is only available from Codex", program)}
 	}

@@ -104,11 +104,6 @@ func TestDaybreakOnlyFromCodex(t *testing.T) {
 	if len(executor.served) != 1 {
 		t.Fatalf("served %v, want only the standard request", executor.served)
 	}
-
-	vscode := cliproxyexecutor.Options{SourceFormat: "openai-response", Headers: http.Header{"User-Agent": {"codex_vscode/0.179.0 (Mac OS 26.1; arm64) vscode/1.110"}}}
-	if _, err := m.Execute(context.Background(), []string{"codex"}, daybreakRequest("daybreak_blue"), vscode); err != nil {
-		t.Fatalf("Daybreak from Codex for VS Code: %v", err)
-	}
 }
 
 func TestDaybreakRequestsReachOnlyEnrolledAccounts(t *testing.T) {
