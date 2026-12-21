@@ -1,12 +1,13 @@
 // Package keyquota attributes pooled subscription utilization to client API keys and
 // enforces the caps in access.key-policies.
 //
-// Each Claude or Codex response reports how much of the account's 5h and weekly windows
-// is used. When an account's utilization rises from u0 to u1, the rise is split across
-// client keys in proportion to the tokens each key used on that account since the last
-// rise. A key's consumption of a provider window is the sum of its points across the
-// provider's accounts divided by the number of accounts, so a 20% cap means 20% of the
-// pool. An account's points are dropped when its window resets.
+// A quota pool is a provider, or provider/group where the provider meters model groups
+// separately (antigravity/gemini). CPA polls each account's usage endpoint on an interval.
+// When a poll shows an account's window rising from u0 to u1, the rise is split across
+// client keys in proportion to the tokens each key sent to that account's pool since the
+// last rise. A key's consumption of a pool window is the sum of its points across the
+// pool's accounts divided by the number of accounts, so a 20% cap means 20% of the pool.
+// An account's points are dropped when its window resets.
 package keyquota
 
 import (
@@ -15,7 +16,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -26,12 +26,21 @@ import (
 // LedgerFile is the ledger's file name in the data dir, beside the auth dir.
 const LedgerFile = "key-quota.json"
 
-// resetJitter absorbs the drift of reset times derived from Reset-After-Seconds; a reset
+// resetJitter absorbs the drift of reset times derived from relative reset offsets; a reset
 // time that moves later by more than this starts a new window.
 const resetJitter = time.Minute
 
+// Reading is one account's reported utilization of a pool window.
+type Reading struct {
+	Pool   string
+	Window string
+	// Utilization is the percent of the window the account has used, 0–100.
+	Utilization float64
+	ResetsAt    time.Time
+}
+
 // Ledger holds per-account window readings and each key's attributed consumption.
-// It is safe for concurrent use.
+// It is safe for concurrent use. Only Save touches the disk.
 type Ledger struct {
 	mu       sync.Mutex
 	path     string
@@ -39,13 +48,15 @@ type Ledger struct {
 	accounts map[string]*account
 }
 
+// account is one upstream account's view of one pool.
 type account struct {
-	Provider string             `json:"provider"`
-	Windows  map[string]*window `json:"windows"`
+	Pool    string             `json:"pool"`
+	AuthID  string             `json:"auth_id"`
+	Windows map[string]*window `json:"windows"`
 }
 
 type window struct {
-	// Utilization and ResetsAt are the last reading; a zero ResetsAt means no reading yet.
+	// Utilization and ResetsAt are the last reading.
 	Utilization float64   `json:"utilization"`
 	ResetsAt    time.Time `json:"resets_at"`
 	// Pending counts each key's tokens since utilization last rose.
@@ -83,7 +94,7 @@ var (
 	defaultLedger = New("", nil)
 )
 
-// Default returns the process-wide ledger fed by usage records.
+// Default returns the process-wide ledger.
 func Default() *Ledger {
 	defaultMu.RLock()
 	defer defaultMu.RUnlock()
@@ -97,50 +108,55 @@ func SetDefault(l *Ledger) {
 	defaultMu.Unlock()
 }
 
-// Record applies one response from an upstream account: the utilization its headers
-// report, then the tokens the client key used. Headers report utilization from before the
-// request, so its own tokens count towards the next rise.
-func (l *Ledger) Record(provider, authID, key string, tokens int64, readings []Reading) {
-	if !isCappable(provider) || authID == "" {
+func accountID(pool, authID string) string { return pool + "|" + authID }
+
+// AddTokens counts tokens a client key sent to an account's pool. It only touches memory.
+// Tokens sent before the account's first poll have no baseline and are not counted.
+func (l *Ledger) AddTokens(pool, authID, key string, tokens int64) {
+	if key == "" || tokens <= 0 {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	id := provider + "/" + authID
-	acct := l.accounts[id]
+	acct := l.accounts[accountID(pool, authID)]
 	if acct == nil {
-		if len(readings) == 0 {
-			return
-		}
-		acct = &account{Provider: provider, Windows: map[string]*window{}}
-		l.accounts[id] = acct
+		return
 	}
+	for _, w := range acct.Windows {
+		if w.Pending == nil {
+			w.Pending = map[string]int64{}
+		}
+		w.Pending[key] += tokens
+	}
+}
+
+// Observe applies one poll of an account: each reading's rise since the previous poll is
+// attributed to the keys with pending tokens on that pool.
+func (l *Ledger) Observe(authID string, readings []Reading) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	now := l.now()
 	for _, r := range readings {
+		id := accountID(r.Pool, authID)
+		acct := l.accounts[id]
+		if acct == nil {
+			acct = &account{Pool: r.Pool, AuthID: authID, Windows: map[string]*window{}}
+			l.accounts[id] = acct
+		}
 		w := acct.Windows[r.Window]
 		if w == nil {
-			w = &window{}
-			acct.Windows[r.Window] = w
+			// First reading: a baseline with nothing to attribute.
+			acct.Windows[r.Window] = &window{Utilization: r.Utilization, ResetsAt: r.ResetsAt}
+			continue
 		}
 		w.observe(r, now)
 	}
-	if key != "" && tokens > 0 {
-		for _, w := range acct.Windows {
-			if w.Pending == nil {
-				w.Pending = map[string]int64{}
-			}
-			w.Pending[key] += tokens
-		}
-	}
-	l.saveLocked()
 }
 
 func (w *window) observe(r Reading, now time.Time) {
 	switch {
-	case w.ResetsAt.IsZero():
-		// First reading: a baseline with nothing to attribute.
 	case !now.Before(w.ResetsAt) || r.ResetsAt.Sub(w.ResetsAt) > resetJitter:
-		// The window reset since the last reading; this reading's use is all new.
+		// The window reset since the last poll; this reading's use is all new.
 		w.Consumed = nil
 		w.attribute(r.Utilization)
 	case r.Utilization > w.Utilization:
@@ -151,7 +167,8 @@ func (w *window) observe(r Reading, now time.Time) {
 }
 
 // attribute splits a utilization rise across the keys with pending tokens. A rise with no
-// pending tokens came from outside CPA and is attributed to no key.
+// pending tokens came from outside CPA and is attributed to no key. Without a rise the
+// tokens stay pending, because providers report utilization in coarse steps.
 func (w *window) attribute(rise float64) {
 	var total int64
 	for _, tokens := range w.Pending {
@@ -169,7 +186,7 @@ func (w *window) attribute(rise float64) {
 	w.Pending = nil
 }
 
-// usage is a key's consumption of one provider window across its active accounts.
+// usage is a key's consumption of one pool window across its active accounts.
 type usage struct {
 	Consumed float64
 	// ResetsAt is when the key's consumption next drops: the earliest reset among the
@@ -177,19 +194,19 @@ type usage struct {
 	ResetsAt time.Time
 }
 
-// pool summarises one provider window across accounts whose reading has not expired.
-type pool struct {
+// poolWindow summarises one pool window across accounts whose reading has not expired.
+type poolWindow struct {
 	Accounts    int
 	Utilization float64
 	ResetsAt    time.Time
 }
 
-func (l *Ledger) poolLocked(provider, windowName string, now time.Time) (pool, []*window) {
-	var p pool
+func (l *Ledger) poolLocked(pool, windowName string, now time.Time) (poolWindow, []*window) {
+	var p poolWindow
 	var active []*window
 	for _, acct := range l.accounts {
 		w := acct.Windows[windowName]
-		if acct.Provider != provider || w == nil || !now.Before(w.ResetsAt) {
+		if acct.Pool != pool || w == nil || !now.Before(w.ResetsAt) {
 			continue
 		}
 		active = append(active, w)
@@ -204,8 +221,8 @@ func (l *Ledger) poolLocked(provider, windowName string, now time.Time) (pool, [
 	return p, active
 }
 
-func (l *Ledger) usageLocked(key, provider, windowName string, now time.Time) usage {
-	p, active := l.poolLocked(provider, windowName, now)
+func (l *Ledger) usageLocked(key, pool, windowName string, now time.Time) usage {
+	p, active := l.poolLocked(pool, windowName, now)
 	u := usage{ResetsAt: p.ResetsAt}
 	var resets time.Time
 	for _, w := range active {
@@ -225,13 +242,13 @@ func (l *Ledger) usageLocked(key, provider, windowName string, now time.Time) us
 	return u
 }
 
-// Exceeded reports the first window of provider in which the policy's key is at or over
-// its cap, and when that window resets. A zero reset time means none is known.
-func (l *Ledger) Exceeded(policy *config.KeyPolicy, provider string) (windowName string, resetsAt time.Time, exceeded bool) {
+// Exceeded reports the first window of pool in which the policy's key is at or over its
+// cap, and when that window resets. A zero reset time means none is known.
+func (l *Ledger) Exceeded(policy *config.KeyPolicy, pool string) (windowName string, resetsAt time.Time, exceeded bool) {
 	if policy == nil {
 		return "", time.Time{}, false
 	}
-	caps, ok := policy.Quota[provider]
+	caps, ok := policy.Quota[pool]
 	if !ok {
 		return "", time.Time{}, false
 	}
@@ -243,7 +260,7 @@ func (l *Ledger) Exceeded(policy *config.KeyPolicy, provider string) (windowName
 		if limit == nil {
 			continue
 		}
-		if u := l.usageLocked(policy.Key, provider, name, now); u.Consumed >= *limit {
+		if u := l.usageLocked(policy.Key, pool, name, now); u.Consumed >= *limit {
 			return name, u.ResetsAt, true
 		}
 	}
@@ -253,17 +270,18 @@ func (l *Ledger) Exceeded(policy *config.KeyPolicy, provider string) (windowName
 // Now returns the ledger's clock reading.
 func (l *Ledger) Now() time.Time { return l.now() }
 
-func (l *Ledger) saveLocked() {
+// Save persists the ledger atomically. It is a no-op for an in-memory ledger.
+func (l *Ledger) Save() error {
 	if l.path == "" {
-		return
+		return nil
 	}
+	l.mu.Lock()
 	data, err := json.Marshal(l.accounts)
-	if err == nil {
-		err = writeFileAtomic(l.path, data)
-	}
+	l.mu.Unlock()
 	if err != nil {
-		log.Warnf("key quota: save ledger %s: %v", l.path, err)
+		return err
 	}
+	return writeFileAtomic(l.path, data)
 }
 
 // writeFileAtomic replaces path with data through a temp file and rename, so a crash
@@ -286,5 +304,3 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	return nil
 }
-
-func isCappable(provider string) bool { return slices.Contains(config.CappableProviders, provider) }

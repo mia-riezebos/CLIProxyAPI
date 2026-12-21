@@ -3,6 +3,7 @@ package keyquota
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
@@ -10,27 +11,28 @@ import (
 
 // Snapshot is the body of GET /v8/management/key-quota.
 type Snapshot struct {
-	Providers map[string]ProviderQuota `json:"providers"`
-	Keys      []KeyQuota               `json:"keys"`
+	Pools map[string]PoolQuota `json:"pools"`
+	Keys  []KeyQuota           `json:"keys"`
 }
 
-// ProviderQuota describes one provider's pool. Uncappable providers carry only a Reason.
-type ProviderQuota struct {
-	Cappable bool `json:"cappable"`
+// PoolQuota describes one quota pool. Uncappable pools carry a Reason instead of windows.
+type PoolQuota struct {
+	Provider string `json:"provider"`
+	Cappable bool   `json:"cappable"`
 	// Accounts counts the accounts with a current reading, the divisor of every key's share.
 	Accounts *int                  `json:"accounts,omitempty"`
 	Windows  map[string]PoolWindow `json:"windows,omitempty"`
 	Reason   string                `json:"reason,omitempty"`
 }
 
-// PoolWindow is a provider window's mean utilization across its accounts, in percent.
+// PoolWindow is a pool window's mean utilization across its accounts, in percent.
 type PoolWindow struct {
 	PoolUtilization float64    `json:"pool_utilization"`
 	ResetsAt        *time.Time `json:"resets_at"`
 }
 
-// KeyQuota is one client key's consumption. Keys without a policy are named by their
-// masked key.
+// KeyQuota is one client key's consumption, keyed by pool id and window. Keys without a
+// policy are named by their masked key.
 type KeyQuota struct {
 	Name      string                          `json:"name"`
 	KeyMasked string                          `json:"key_masked"`
@@ -38,15 +40,26 @@ type KeyQuota struct {
 	Usage     map[string]map[string]KeyWindow `json:"usage"`
 }
 
-// KeyWindow is a key's share of a provider window, in percent of the pool. Cap is nil when
-// the window is uncapped.
+// KeyWindow is a key's share of a pool window, in percent of the pool. Cap is nil when the
+// window is uncapped.
 type KeyWindow struct {
 	Consumed float64    `json:"consumed"`
 	Cap      *float64   `json:"cap"`
 	ResetsAt *time.Time `json:"resets_at"`
 }
 
-const uncappableReason = "no utilization signal"
+// UncappableReasons explains, per provider, why CPA cannot cap its quota.
+var UncappableReasons = map[string]string{
+	"copilot": "reports a monthly allowance, not a 5h, daily or weekly window",
+}
+
+const defaultUncappableReason = "no usage endpoint polled for this provider"
+
+// PoolProvider returns the provider a pool id belongs to.
+func PoolProvider(pool string) string {
+	provider, _, _ := strings.Cut(pool, "/")
+	return provider
+}
 
 // Snapshot reports every pool and every key in cfg.APIKeys. providers names the providers
 // with registered credentials, so uncappable ones are listed too.
@@ -57,55 +70,70 @@ func (l *Ledger) Snapshot(cfg *config.SDKConfig, providers []string) Snapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	out := Snapshot{Providers: map[string]ProviderQuota{}, Keys: []KeyQuota{}}
+	out := Snapshot{Pools: map[string]PoolQuota{}, Keys: []KeyQuota{}}
 	for _, provider := range providers {
-		if !isCappable(provider) {
-			out.Providers[provider] = ProviderQuota{Reason: uncappableReason}
+		if slices.ContainsFunc(config.CappablePools, func(pool string) bool { return PoolProvider(pool) == provider }) {
+			continue
 		}
+		reason := UncappableReasons[provider]
+		if reason == "" {
+			reason = defaultUncappableReason
+		}
+		out.Pools[provider] = PoolQuota{Provider: provider, Reason: reason}
 	}
+	windows := l.windowsLocked()
 	var observed []string
-	for _, provider := range config.CappableProviders {
-		quota := ProviderQuota{Cappable: true, Accounts: new(int), Windows: map[string]PoolWindow{}}
-		for _, name := range config.QuotaWindows {
-			p, _ := l.poolLocked(provider, name, now)
+	for _, pool := range config.CappablePools {
+		quota := PoolQuota{Provider: PoolProvider(pool), Cappable: true, Accounts: new(int), Windows: map[string]PoolWindow{}}
+		for _, name := range windows[pool] {
+			p, _ := l.poolLocked(pool, name, now)
 			quota.Windows[name] = PoolWindow{PoolUtilization: round(p.Utilization), ResetsAt: timePtr(p.ResetsAt)}
 			*quota.Accounts = max(*quota.Accounts, p.Accounts)
 		}
 		if *quota.Accounts > 0 {
-			observed = append(observed, provider)
+			observed = append(observed, pool)
 		}
-		out.Providers[provider] = quota
+		out.Pools[pool] = quota
 	}
 	for _, key := range cfg.APIKeys {
 		policy := cfg.KeyPolicy(key)
 		entry := KeyQuota{Name: config.MaskKey(key), KeyMasked: config.MaskKey(key), HasPolicy: policy != nil, Usage: map[string]map[string]KeyWindow{}}
+		var caps map[string]config.QuotaCaps
 		if policy != nil {
 			entry.Name = policy.DisplayName()
+			caps = policy.Quota
 		}
-		for _, provider := range config.CappableProviders {
-			caps, capped := QuotaCaps(policy, provider)
-			if !capped && !slices.Contains(observed, provider) {
+		for _, pool := range config.CappablePools {
+			poolCaps, capped := caps[pool]
+			if !capped && !slices.Contains(observed, pool) {
 				continue
 			}
-			windows := map[string]KeyWindow{}
+			usage := map[string]KeyWindow{}
 			for _, name := range config.QuotaWindows {
-				u := l.usageLocked(key, provider, name, now)
-				windows[name] = KeyWindow{Consumed: round(u.Consumed), Cap: caps.Cap(name), ResetsAt: timePtr(u.ResetsAt)}
+				if !slices.Contains(windows[pool], name) && poolCaps.Cap(name) == nil {
+					continue
+				}
+				u := l.usageLocked(key, pool, name, now)
+				usage[name] = KeyWindow{Consumed: round(u.Consumed), Cap: poolCaps.Cap(name), ResetsAt: timePtr(u.ResetsAt)}
 			}
-			entry.Usage[provider] = windows
+			entry.Usage[pool] = usage
 		}
 		out.Keys = append(out.Keys, entry)
 	}
 	return out
 }
 
-// QuotaCaps returns the policy's caps for provider and whether it sets any.
-func QuotaCaps(policy *config.KeyPolicy, provider string) (config.QuotaCaps, bool) {
-	if policy == nil {
-		return config.QuotaCaps{}, false
+// windowsLocked lists, per pool, the windows any account has reported, in display order.
+func (l *Ledger) windowsLocked() map[string][]string {
+	out := map[string][]string{}
+	for _, name := range config.QuotaWindows {
+		for _, acct := range l.accounts {
+			if _, ok := acct.Windows[name]; ok && !slices.Contains(out[acct.Pool], name) {
+				out[acct.Pool] = append(out[acct.Pool], name)
+			}
+		}
 	}
-	caps, ok := policy.Quota[provider]
-	return caps, ok
+	return out
 }
 
 func round(v float64) float64 { return math.Round(v*100) / 100 }

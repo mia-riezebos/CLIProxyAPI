@@ -10,15 +10,13 @@ func init() {
 	coreusage.RegisterPlugin(usagePlugin{})
 }
 
-// usagePlugin feeds every upstream attempt's usage record into the default ledger.
+// usagePlugin counts every upstream attempt's tokens against its key, account and pool.
 type usagePlugin struct{}
 
 func (usagePlugin) HandleUsage(_ context.Context, record coreusage.Record) {
-	ledger := Default()
 	tokens := record.Detail.TotalTokens
 	if tokens == 0 {
 		tokens = record.Detail.InputTokens + record.Detail.OutputTokens
 	}
-	readings := ParseReadings(record.Provider, record.ResponseHeaders, ledger.Now())
-	ledger.Record(record.Provider, record.AuthID, record.APIKey, tokens, readings)
+	Default().AddTokens(PoolFor(record.Provider, record.Model), record.AuthID, record.APIKey, tokens)
 }

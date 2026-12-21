@@ -54,9 +54,10 @@ func restrictProvidersToKeyPolicy(policy *internalconfig.KeyPolicy, providers []
 	return allowed, nil
 }
 
-// restrictProvidersToKeyQuota drops providers whose pool the key has used up to its cap.
-// When every provider is dropped the request is refused until the first window resets.
-func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []string, format string) ([]string, error) {
+// restrictProvidersToKeyQuota drops providers whose pool for model the key has used up to
+// its cap. When every provider is dropped the request is refused until the first window
+// resets.
+func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []string, model, format string) ([]string, error) {
 	if policy == nil || len(policy.Quota) == 0 {
 		return providers, nil
 	}
@@ -64,7 +65,8 @@ func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []s
 	allowed := make([]string, 0, len(providers))
 	var refusal *KeyPolicyError
 	for _, provider := range providers {
-		window, resetsAt, exceeded := ledger.Exceeded(policy, provider)
+		pool := keyquota.PoolFor(provider, model)
+		window, resetsAt, exceeded := ledger.Exceeded(policy, pool)
 		if !exceeded {
 			allowed = append(allowed, provider)
 			continue
@@ -72,7 +74,7 @@ func restrictProvidersToKeyQuota(policy *internalconfig.KeyPolicy, providers []s
 		if refusal == nil || (!resetsAt.IsZero() && (refusal.ResetsAt.IsZero() || resetsAt.Before(refusal.ResetsAt))) {
 			refusal = &KeyPolicyError{Code: KeyPolicyQuotaExceeded, Format: format, status: http.StatusTooManyRequests,
 				ResetsAt: resetsAt, now: ledger.Now(),
-				message: fmt.Sprintf("API key %s has used its %s share of the %s quota", policy.DisplayName(), window, provider)}
+				message: fmt.Sprintf("API key %s has used its %s share of the %s quota", policy.DisplayName(), window, pool)}
 		}
 	}
 	if len(allowed) == 0 && refusal != nil {

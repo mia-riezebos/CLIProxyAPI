@@ -135,11 +135,12 @@ func TestKeyPolicyQuotaRefusesUntilReset(t *testing.T) {
 	weekly := 20.0
 	h, _ := newKeyPolicyHandler(t, internalconfig.KeyPolicy{Quota: map[string]internalconfig.QuotaCaps{"codex": {Weekly: &weekly}}})
 
-	reading := func(used float64) []keyquota.Reading {
-		return []keyquota.Reading{{Window: internalconfig.QuotaWindowWeekly, Utilization: used, ResetsAt: reset}}
+	poll := func(used float64) {
+		ledger.Observe("key-policy-codex", []keyquota.Reading{{Pool: "codex", Window: internalconfig.QuotaWindowWeekly, Utilization: used, ResetsAt: reset}})
 	}
-	ledger.Record("codex", "key-policy-codex", friendKey, 5000, reading(10))
-	ledger.Record("codex", "key-policy-codex", friendKey, 0, reading(35)) // friend used 25 points
+	poll(10)
+	ledger.AddTokens("codex", "key-policy-codex", friendKey, 5000)
+	poll(35) // friend used 25 points
 
 	refused := respond(h, friendKey, "gpt-6.2-sol")
 	requireRefusal(t, refused, http.StatusTooManyRequests, coreauth.KeyPolicyQuotaExceeded)
