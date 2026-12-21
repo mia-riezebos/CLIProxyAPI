@@ -21,6 +21,8 @@ const (
 	KeyPolicyProviderNotAllowed = "provider_not_allowed"
 	KeyPolicyQuotaExceeded      = "key_quota_exceeded"
 	KeyPolicyDaybreakNotAllowed = "daybreak_not_allowed"
+	// DaybreakRequiresCodex refuses a Daybreak request from any client but Codex.
+	DaybreakRequiresCodex = "daybreak_requires_codex"
 )
 
 // keyPolicy returns the access.key-policies entry for the request's client key, or nil.

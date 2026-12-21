@@ -87,7 +87,24 @@ func daybreakRequest(program string) cliproxyexecutor.Request {
 	return cliproxyexecutor.Request{Model: daybreakTestModel, Payload: []byte(`{"model":"` + daybreakTestModel + `","access_programs":{"cyber":"` + program + `"}}`)}
 }
 
-var responsesOpts = cliproxyexecutor.Options{SourceFormat: "openai-response"}
+// responsesOpts is a Responses request from Codex itself.
+var responsesOpts = cliproxyexecutor.Options{SourceFormat: "openai-response", Headers: http.Header{"User-Agent": {"codex_cli_rs/0.179.0"}}}
+
+func TestDaybreakOnlyFromCodex(t *testing.T) {
+	m, executor := newDaybreakManager(t, false, "enrolled")
+	other := cliproxyexecutor.Options{SourceFormat: "openai-response", Headers: http.Header{"User-Agent": {"pi/1.0"}}}
+	_, err := m.Execute(context.Background(), []string{"codex"}, daybreakRequest("daybreak_blue"), other)
+	var refusal *KeyPolicyError
+	if !errors.As(err, &refusal) || refusal.StatusCode() != http.StatusForbidden || refusal.Code != DaybreakRequiresCodex {
+		t.Fatalf("Daybreak from another client: error = %v, want 403 %s", err, DaybreakRequiresCodex)
+	}
+	if _, err := m.Execute(context.Background(), []string{"codex"}, daybreakRequest("standard"), other); err != nil {
+		t.Fatalf("standard access from another client: %v", err)
+	}
+	if len(executor.served) != 1 {
+		t.Fatalf("served %v, want only the standard request", executor.served)
+	}
+}
 
 func TestDaybreakRequestsReachOnlyEnrolledAccounts(t *testing.T) {
 	m, executor := newDaybreakManager(t, false, "enrolled", "standard")

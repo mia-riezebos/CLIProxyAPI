@@ -173,13 +173,19 @@ func (m *Manager) eachCodexAccountPrograms(model string, fn func(id string, prog
 type daybreakAccountsContextKey struct{}
 
 // restrictToDaybreakAccounts handles a request that selects a non-Standard access program.
-// It refuses a key whose policy does not allow Daybreak, keeps only the codex provider, and
-// narrows account selection to Codex accounts that accept the program. With none, it
-// refuses the request the way the ChatGPT backend refuses an account that is not enrolled.
-func (m *Manager) restrictToDaybreakAccounts(ctx context.Context, policy *internalconfig.KeyPolicy, providers []string, req cliproxyexecutor.Request, model, format string) (context.Context, []string, error) {
+// Daybreak is a Codex feature, so it refuses any client but Codex itself (by its
+// User-Agent, as IsCodexClientRequest detects it) and any key whose policy does not allow
+// Daybreak. It keeps only the codex provider and narrows account selection to Codex
+// accounts that accept the program. With none, it refuses the request the way the ChatGPT
+// backend refuses an account that is not enrolled.
+func (m *Manager) restrictToDaybreakAccounts(ctx context.Context, policy *internalconfig.KeyPolicy, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, model, format string) (context.Context, []string, error) {
 	program := requestedCyberProgram(req.Payload)
 	if !isDaybreakProgram(program) {
 		return ctx, providers, nil
+	}
+	if !IsCodexClientRequest(ctx, opts.Headers) {
+		return ctx, nil, &KeyPolicyError{Code: DaybreakRequiresCodex, Format: format, status: http.StatusForbidden,
+			message: fmt.Sprintf("%s is only available from Codex", program)}
 	}
 	if policy != nil && !policy.Daybreak {
 		return ctx, nil, &KeyPolicyError{Code: KeyPolicyDaybreakNotAllowed, Format: format, status: http.StatusForbidden,

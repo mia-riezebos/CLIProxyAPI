@@ -25,6 +25,7 @@ import (
 	responsesconverter "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/openai/openai/responses"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
 // OpenAIAPIHandler contains the handlers for OpenAI API endpoints.
@@ -69,7 +70,9 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 		if h.AuthManager != nil {
 			key, _ := c.Get("userApiKey")
 			policy := h.CurrentConfig().KeyPolicy(fmt.Sprint(key))
-			applyCodexAccessPrograms(catalog, h.AuthManager.CodexAccessPrograms, policy == nil || policy.Daybreak)
+			// Daybreak is a Codex feature: only Codex itself sees it offered.
+			daybreak := (policy == nil || policy.Daybreak) && coreauth.IsCodexClientRequest(c.Request.Context(), c.Request.Header)
+			applyCodexAccessPrograms(catalog, h.AuthManager.CodexAccessPrograms, daybreak)
 		}
 		body, errMarshal := codexmodels.MarshalCompact(catalog)
 		if errMarshal != nil {

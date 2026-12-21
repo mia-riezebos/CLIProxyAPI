@@ -34,7 +34,7 @@ func (m *Manager) executionProviders(ctx context.Context, providers []string, re
 	if allowed, err = m.restrictProvidersToKeyQuota(policy, allowed, model, format); err != nil {
 		return ctx, nil, err
 	}
-	return m.restrictToDaybreakAccounts(ctx, policy, allowed, req, model, format)
+	return m.restrictToDaybreakAccounts(ctx, policy, allowed, req, opts, model, format)
 }
 
 // nativeHarnessClients names the client that owns a restricted provider in refusal messages.
