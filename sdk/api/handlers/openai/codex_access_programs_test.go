@@ -36,8 +36,8 @@ func TestApplyCodexAccessPrograms(t *testing.T) {
 	if got := programsOf(allowed, 1); got.DaybreakAvailability != "enrollment_required" {
 		t.Fatalf("daybreak key: gpt-standard = %+v, want upstream programs", got)
 	}
-	if got := programsOf(allowed, 2); got.DaybreakAvailability != template.DaybreakAvailability {
-		t.Fatalf("unreported model = %+v, want the template", got)
+	if got, listed := allowed["models"].([]map[string]any)[2]["available_access_programs"]; listed {
+		t.Fatalf("unreported model lists %+v, want no access programs", got)
 	}
 
 	denied := catalog()

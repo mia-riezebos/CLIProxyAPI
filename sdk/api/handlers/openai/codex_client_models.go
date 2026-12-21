@@ -39,15 +39,16 @@ func (h *OpenAIAPIHandler) codexClientModelsResponseFor(models []map[string]any,
 }
 
 // applyCodexAccessPrograms sets each Codex catalog entry's available_access_programs to what
-// the upstream Codex accounts report for its model (programs). Entries no account reports
-// keep the template's standard-only programs. Without daybreak, the key sees only the
-// standard program.
+// the upstream Codex accounts report for its model (programs). Entries no account reports,
+// such as models served by other providers, carry none, so Codex sends no access_programs
+// for them. Without daybreak, the key sees only the standard program.
 func applyCodexAccessPrograms(catalog map[string]any, programs func(model string) (coreauth.CodexAccessPrograms, bool), daybreak bool) {
 	models, _ := catalog["models"].([]map[string]any)
 	for _, entry := range models {
 		slug, _ := entry["slug"].(string)
 		reported, ok := programs(slug)
 		if !ok {
+			delete(entry, "available_access_programs")
 			continue
 		}
 		if !daybreak {
