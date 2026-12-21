@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -307,6 +308,17 @@ func (s *Server) pluginResourceNoRoute(c *gin.Context) {
 		return
 	}
 	c.AbortWithStatus(http.StatusNotFound)
+}
+
+// managementPanelPath is where upstream serves the management control panel.
+const managementPanelPath = "/management.html"
+
+// managementPanelPaths all serve the same control panel file. The panel routes on the URL
+// hash, so one file works under each path.
+var managementPanelPaths = []string{managementPanelPath, "/app", "/dashboard"}
+
+func isManagementPanelPath(path string) bool {
+	return slices.Contains(managementPanelPaths, path)
 }
 
 func (s *Server) serveManagementControlPanel(c *gin.Context) {

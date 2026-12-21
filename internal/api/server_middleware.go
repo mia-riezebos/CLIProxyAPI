@@ -58,7 +58,7 @@ var corsAllowedRequestHeaders = []string{
 }
 
 const (
-	exampleAPIKeyManagementPath = "/management.html"
+	exampleAPIKeyManagementPath = managementPanelPath
 	exampleAPIKeyManagementURL  = "/management.html?safe-mode=configure"
 )
 
@@ -342,7 +342,7 @@ func (s *Server) homeHeartbeatMiddleware() gin.HandlerFunc {
 		}
 		if c != nil && c.Request != nil {
 			path := c.Request.URL.Path
-			if strings.HasPrefix(path, "/v0/management/") || path == "/v0/management" || strings.HasPrefix(path, "/v8/management/") || path == "/v8/management" || strings.HasPrefix(path, "/v0/resource/plugins/") || path == "/management.html" {
+			if strings.HasPrefix(path, "/v0/management/") || path == "/v0/management" || strings.HasPrefix(path, "/v8/management/") || path == "/v8/management" || strings.HasPrefix(path, "/v0/resource/plugins/") || isManagementPanelPath(path) {
 				c.Next()
 				return
 			}
@@ -369,11 +369,11 @@ func (s *Server) exampleAPIKeySafeModeMiddleware() gin.HandlerFunc {
 		}
 
 		path := c.Request.URL.Path
-		if path == exampleAPIKeyManagementPath && c.Query("safe-mode") == "configure" {
+		if isManagementPanelPath(path) && c.Query("safe-mode") == "configure" {
 			c.Next()
 			return
 		}
-		if (path == "/" || path == exampleAPIKeyManagementPath) && (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) {
+		if (path == "/" || isManagementPanelPath(path)) && (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) {
 			s.serveExampleAPIKeyWarningPage(c)
 			return
 		}
