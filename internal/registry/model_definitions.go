@@ -45,7 +45,36 @@ type staticModelsJSON struct {
 
 // GetClaudeModels returns the standard Claude model definitions.
 func GetClaudeModels() []*ModelInfo {
-	return cloneModelInfos(getModels().Claude)
+	return withClaudeBuiltins(cloneModelInfos(getModels().Claude))
+}
+
+// withClaudeBuiltins adds Claude Opus 5.6 until the remote catalog lists it.
+// Opus 5.6 takes the same request settings as Opus 5.5, so it inherits that
+// entry's capabilities. A catalog entry for Opus 5.6 always wins.
+func withClaudeBuiltins(models []*ModelInfo) []*ModelInfo {
+	var opus55 *ModelInfo
+	for _, m := range models {
+		if m == nil {
+			continue
+		}
+		switch m.ID {
+		case "claude-opus-5-6":
+			return models
+		case "claude-opus-5-5":
+			opus55 = m
+		}
+	}
+	if opus55 == nil {
+		return models
+	}
+	opus56 := cloneModelInfo(opus55)
+	opus56.ID = "claude-opus-5-6"
+	opus56.Name = ""
+	opus56.Version = ""
+	opus56.Created = 1797811200 // 2026-12-21
+	opus56.DisplayName = "Claude Opus 5.6"
+	opus56.Description = "For long-running agentic coding and knowledge work"
+	return append(models, opus56)
 }
 
 // GetGeminiModels returns the standard Gemini model definitions.
@@ -634,8 +663,9 @@ func LookupStaticModelInfo(modelID string) *ModelInfo {
 	}
 
 	data := getModels()
+	claude := withClaudeBuiltins(data.Claude)
 	allModels := [][]*ModelInfo{
-		data.Claude,
+		claude,
 		data.Gemini,
 		data.Vertex,
 		data.AIStudio,
@@ -657,7 +687,7 @@ func LookupStaticModelInfo(modelID string) *ModelInfo {
 	// Dated and bracketed Claude variants (claude-sonnet-5-5-20261001,
 	// claude-opus-5-5[1m]) share the capabilities of their catalog entry.
 	for _, familyID := range claudeFamilyModelIDs(modelID) {
-		for _, m := range data.Claude {
+		for _, m := range claude {
 			if m != nil && m.ID == familyID {
 				return cloneModelInfo(m)
 			}

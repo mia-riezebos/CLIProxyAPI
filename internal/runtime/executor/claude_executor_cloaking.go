@@ -1838,12 +1838,9 @@ func reconcileClaudeCodeFableModelAfterPayloadDoc(
 	// A model rewrite may change the native fallback target. Never override a
 	// caller or payload-rule fallback; only replace one inserted by the cloak.
 	if fableState.injectedFallbacks && !payloadTouchedFallbacks {
-		wantFallback := ""
-		switch {
-		case isClaudeFable51Model(currentModel):
+		wantFallback := claudeOpusRefusalFallback(currentModel)
+		if isClaudeFable51Model(currentModel) {
 			wantFallback = "claude-opus-5"
-		case isClaudeOpus55Model(currentModel):
-			wantFallback = "claude-opus-4-8"
 		}
 		if doc.Get("fallbacks.0.model").String() != wantFallback {
 			if doc.Delete("fallbacks") == nil {
@@ -1908,8 +1905,8 @@ func reconcileClaudeCodeFableModelAfterPayloadDoc(
 		return changed
 	}
 
-	if isClaudeOpus55Model(currentModel) && !doc.Get("fallbacks").Exists() && !payloadTouchedFallbacks {
-		_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-4-8"}]`))
+	if fallback := claudeOpusRefusalFallback(currentModel); fallback != "" && !doc.Get("fallbacks").Exists() && !payloadTouchedFallbacks {
+		_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"`+fallback+`"}]`))
 		changed = true
 	}
 	thinkingType := strings.ToLower(strings.TrimSpace(doc.Get("thinking.type").String()))
@@ -2770,8 +2767,8 @@ func applyCloakingInternalDoc(
 	// enabled via upstream.claude.server-side-fallback.
 	if settings.serverSideFallback && !isProbeOrHelper && !doc.Get("fallbacks").Exists() {
 		model := strings.ToLower(strings.TrimSpace(doc.Get("model").String()))
-		if isClaudeOpus55Model(model) {
-			_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-4-8"}]`))
+		if fallback := claudeOpusRefusalFallback(model); fallback != "" {
+			_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"`+fallback+`"}]`))
 		} else if isClaudeFable51Model(model) {
 			_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-5"}]`))
 		}
